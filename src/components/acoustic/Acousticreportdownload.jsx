@@ -24,6 +24,13 @@
  *   5. A-Weighting Correction  ← only when ncNrChoice === "dBA"
  *   6. Receiver Location note row
  *   7. Resultant Lp WITHOUT attenuator
+ *
+ * ADDED (no calc changes):
+ *   - SWL vs Frequency bar chart (SVG) at start of each path section
+ *   - Geometric room diagram (SVG 3D box) per path section
+ *   - NC curve graph (SVG) at end of full report
+ *   - NR curve graph (SVG) at end of full report
+ *   - Professional classic report styling
  */
 import { useState, useMemo } from "react";
 import { Loader2, FileText, FileIcon } from "lucide-react";
@@ -336,6 +343,857 @@ function calcLiveReceiverLp(form){
 }
 
 /* ═══════════════════════════════════════════════════════
+   SVG CHART GENERATORS  (new — no calc changes)
+═══════════════════════════════════════════════════════ */
+
+/**
+ * buildSWLBarChart — inline SVG bar chart of SWL vs Frequency
+ * Shows 8 octave bands with labeled bars, legend, and axis labels.
+ */
+function buildSWLBarChart(swlArr, lpArr, pathLabel){
+  const W=680, H=240;
+  const padL=52, padR=20, padT=28, padB=48;
+  const chartW=W-padL-padR, chartH=H-padT-padB;
+  const nBars=BANDS.length;
+  const barW=Math.floor(chartW/nBars);
+  const barGap=Math.floor(barW*0.22);
+  const bW=barW-barGap;
+
+  // y-axis: auto-scale from 0 to max+10, nice step
+  const allVals=[...swlArr,...lpArr].filter(v=>!isNaN(v)&&v>0);
+  const maxV=Math.max(...allVals,80);
+  const yMax=Math.ceil(maxV/10)*10+10;
+  const yMin=Math.max(0,Math.floor((Math.min(...allVals.filter(v=>v>0),yMax-30))/10)*10-10);
+  const yRange=yMax-yMin;
+
+  function yPx(v){ return padT+chartH-((v-yMin)/yRange)*chartH; }
+  function xPx(i){ return padL+i*barW+barGap/2; }
+
+  // Grid lines & y-axis labels
+  let gridLines="", yLabels="";
+  const steps=5;
+  for(let s=0;s<=steps;s++){
+    const v=yMin+(yRange/steps)*s;
+    const y=yPx(v);
+    gridLines+=`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W-padR}" y2="${y.toFixed(1)}" stroke="#ccc" stroke-width="0.5" stroke-dasharray="3,3"/>`;
+    yLabels+=`<text x="${padL-4}" y="${(y+3.5).toFixed(1)}" text-anchor="end" font-size="8" fill="#444">${Math.round(v)}</text>`;
+  }
+
+  // SWL bars — one vivid colour per octave band
+  const BAR_COLORS=["#e53e3e","#dd6b20","#d69e2e","#38a169","#319795","#3182ce","#805ad5","#d53f8c"];
+  let swlBars="";
+  swlArr.forEach((v,i)=>{
+    if(!v||isNaN(v)) return;
+    const x=xPx(i), y=yPx(v), bh=yPx(yMin)-y;
+    const col=BAR_COLORS[i%BAR_COLORS.length];
+    swlBars+=`<rect x="${x}" y="${y.toFixed(1)}" width="${bW}" height="${bh.toFixed(1)}" fill="${col}" opacity="0.9" rx="2"/>`;
+    swlBars+=`<text x="${(x+bW/2).toFixed(1)}" y="${(y-3).toFixed(1)}" text-anchor="middle" font-size="7" fill="${col}" font-weight="bold">${v.toFixed(0)}</text>`;
+  });
+
+  // Lp line (red diamond markers)
+  let lpPath="", lpDots="";
+  const lpPts=lpArr.map((v,i)=>({x:xPx(i)+bW/2, y:yPx(v)}));
+  lpPts.forEach((pt,i)=>{
+    if(i>0){
+      const pp=lpPts[i-1];
+      lpPath+=`<line x1="${pp.x.toFixed(1)}" y1="${pp.y.toFixed(1)}" x2="${pt.x.toFixed(1)}" y2="${pt.y.toFixed(1)}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4,2"/>`;
+    }
+    lpDots+=`<polygon points="${pt.x.toFixed(1)},${(pt.y-5).toFixed(1)} ${(pt.x+4).toFixed(1)},${pt.y.toFixed(1)} ${pt.x.toFixed(1)},${(pt.y+5).toFixed(1)} ${(pt.x-4).toFixed(1)},${pt.y.toFixed(1)}" fill="#c0392b"/>`;
+    lpDots+=`<text x="${(pt.x+6).toFixed(1)}" y="${(pt.y+3).toFixed(1)}" font-size="6.5" fill="#c0392b" font-weight="bold">${lpArr[i].toFixed(0)}</text>`;
+  });
+
+  // X-axis band labels
+  let xLabels="";
+  BANDS.forEach((b,i)=>{
+    xLabels+=`<text x="${(xPx(i)+bW/2).toFixed(1)}" y="${(padT+chartH+13).toFixed(1)}" text-anchor="middle" font-size="7.5" fill="#333">${b}</text>`;
+  });
+
+  return `
+<div style="margin:8px 0 10px;page-break-inside:avoid">
+  <div style="font-family:'Times New Roman',serif;font-size:8.5pt;font-weight:bold;color:#1e3a5f;margin-bottom:3px;text-align:center">
+    Fig. 1 — Sound Power Level vs. Octave Band Frequency &nbsp;|&nbsp; ${pathLabel}
+  </div>
+  <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" style="max-width:100%;height:auto;display:block;margin:0 auto;border:1px solid #ddd;background:#fafafa">
+    <!-- Grid -->
+    ${gridLines}
+    <!-- Axis lines -->
+    <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+chartH}" stroke="#555" stroke-width="1"/>
+    <line x1="${padL}" y1="${padT+chartH}" x2="${W-padR}" y2="${padT+chartH}" stroke="#555" stroke-width="1"/>
+    <!-- Bars -->
+    ${swlBars}
+    <!-- Lp line -->
+    ${lpPath}${lpDots}
+    <!-- Y labels -->
+    ${yLabels}
+    <!-- X labels -->
+    ${xLabels}
+    <!-- Axis text -->
+    <text x="${padL-30}" y="${(padT+chartH/2).toFixed(1)}" transform="rotate(-90,${padL-30},${(padT+chartH/2).toFixed(1)})" text-anchor="middle" font-size="8" fill="#444">Sound Level (dB)</text>
+    <text x="${(padL+chartW/2).toFixed(1)}" y="${(H-4).toFixed(1)}" text-anchor="middle" font-size="8" fill="#444">Octave Band Centre Frequency (Hz)</text>
+    <!-- Legend -->
+    <!-- Coloured band legend swatches -->
+    ${BAR_COLORS.map((col,i)=>`<rect x="${(W-padR-130+i*8)}" y="${padT+2}" width="7" height="11" fill="${col}" opacity="0.9" rx="1"/>`).join("")}
+    <text x="${W-padR-130+BAR_COLORS.length*8+4}" y="${padT+11}" font-size="7.5" fill="#333">SWL — Sound Power Level</text>
+    <line x1="${W-padR-130}" y1="${padT+22}" x2="${W-padR-119}" y2="${padT+22}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4,2"/>
+    <polygon points="${W-padR-124.5},${padT+17} ${W-padR-120.5},${padT+22} ${W-padR-124.5},${padT+27} ${W-padR-128.5},${padT+22}" fill="#c0392b"/>
+    <text x="${W-padR-116}" y="${padT+25}" font-size="7.5" fill="#c0392b">Lp — Sound Pressure Level</text>
+  </svg>
+</div>`;
+}
+
+/**
+ * buildGeometricDiagram — Cutaway building cross-section showing plant room with
+ * concrete slabs, walls, DG equipment, and colored directional sound-path arrows.
+ * Matches the reference illustration style: room cutaway with floors/walls visible.
+ */
+function buildGeometricDiagram(form, path, pathLabel, diagramId){
+  const rm   = form.room           || {};
+  const de   = form.distanceEffect || {};
+  const isDuct = DUCT_PATHS.includes(path);
+  const L   = Number(rm.length_m)  || 6;
+  const W   = Number(rm.width_m)   || 4;
+  const Ht  = Number(rm.height_m)  || 3;
+  const dist = isDuct ? 1 : (Number(rm.distance_m)||Number(de.distance_m)||3);
+  const uid = diagramId||"g0";
+  function f(n){ return (+n).toFixed(1); }
+
+  /* ── Canvas ──
+   * Left zone  0–220  : outside left wall — exhaust/intake arrows + labels
+   * Building  220–840  : plant room cross-section
+   * Right zone 840–1100: outside right wall — door/wall/ceiling arrows + labels
+   */
+  const SW = 1100, SH = 600;
+
+  /* ── Building geometry ──
+   * From reference image (front elevation cutaway):
+   *   - Ceiling slab (RC) top of plant room
+   *   - Floor slab (RC) bottom of plant room
+   *   - Left wall (RC) — has EXHAUST louvre upper + INTAKE louvre lower
+   *   - Right wall (RC) — has DOOR + is THROUGH WALL path
+   *   - DG cabinet (centre-left of room) on floor
+   *   - Fan blower (centre-right of room) on floor
+   *   - Exhaust duct: runs from fan UP then bends LEFT to left wall louvre (upper)
+   *   - Intake duct: enters from left wall louvre (lower), runs RIGHT to fan base
+   */
+  const LWX  = 220;    // left wall outer edge X
+  const RWX  = 830;    // right wall outer edge X
+  const WTHK = 36;     // wall thickness px
+  const STHK = 46;     // slab thickness px
+  const IL   = LWX + WTHK;    // inner left  = 256
+  const IR   = RWX - WTHK;    // inner right = 794
+  const IW   = IR - IL;       // inner width = 538
+
+  const PT   = 170;    // plant room top (inner surface of ceiling slab)
+  const PB   = 405;    // plant room bottom (inner surface of floor slab)
+  const PH   = PB - PT;        // plant room height = 235 px
+  const TSY  = PT - STHK;      // top slab top Y = 124
+  const BSY  = PB;              // floor slab top Y = 405
+  const URT  = 20;              // upper room top
+  const LRB  = SH - 24;        // lower room bottom
+
+  /* ── Path colours ── */
+  const PC_MAP = {
+    exhaust:               "#e53e3e",
+    intake:                "#3182ce",
+    through_door:          "#d97706",
+    through_wall:          "#16a34a",
+    through_ceiling_above: "#7c3aed",
+    through_ceiling_below: "#0891b2",
+  };
+  const PC = PC_MAP[path] || "#6366f1";
+
+  /* ── Structural colour palette — rich engineering drawing look ── */
+  // RC Slab: warm concrete grey with blue-grey rebar dots
+  const SLAB_BASE  = "#8fa3ad";   // concrete face
+  const SLAB_MID   = "#7b96a0";   // gradient step
+  const SLAB_DARK  = "#3d5a63";   // border / shadow
+  const DOT_CLR    = "#0f2733";   // rebar cross-section
+  const DOT_RING   = "#1e4d5f";
+
+  // RC Wall: slightly warmer, distinguish from slab
+  const WALL_BASE  = "#a8bfc7";
+  const WALL_MID   = "#90adb8";
+  const WALL_DARK  = "#4a6670";
+  const HATCH_CLR  = "#3d5a63";
+
+  // Plant room interior: warm off-white — readable against equipment
+  const PLANT_BG   = "#fdfcf7";
+  const PLANT_BORDER = "#7b96a0";
+
+  // Upper / lower floor spaces
+  const UPPER_BG   = "#dbeafe";   // light blue tint
+  const UPPER_STK  = "#93c5fd";
+  const LOWER_BG   = "#dcfce7";   // light green tint
+  const LOWER_STK  = "#86efac";
+
+  // DG equipment colours — industrial steel look
+  const CAB_BASE   = "#4a5568";   // dark cabinet body
+  const CAB_PANEL  = "#718096";   // cabinet panel face
+  const CAB_TRIM   = "#2d3748";   // cabinet edge trim
+  const CAB_DOOR   = "#a0aec0";   // door panel (lighter)
+  const FAN_RING   = "#2d4a5a";   // fan housing outer ring
+  const FAN_FACE   = "#3a6070";   // fan blade area
+  const FAN_HUB    = "#1a3040";   // fan centre hub
+  const SHAFT_CLR  = "#4a6670";   // drive shaft
+  const PLINTH_CLR = "#334155";   // base plinth
+  const PLINTH_DRK = "#1e293b";
+
+  // Duct colours — metalised zinc/galv look
+  const DC_EX      = "#b45309";   // exhaust duct — warm amber (hot air)
+  const DC_IN      = "#1d4ed8";   // intake duct — cool blue (fresh air)
+  const DC_BORDER  = "#1e293b";   // duct border
+
+  // Dimension annotations
+  const DIM_CLR    = "#6d28d9";
+  const DIM_LINE   = "#7c3aed";
+
+  /* ── SVG gradient + filter defs ── */
+  const MK  = `amk-${uid}`;
+  const MKL = `amkl-${uid}`;
+  const GS  = `gs-${uid}`;   // slab gradient
+  const GW  = `gw-${uid}`;   // wall gradient
+  const GC  = `gc-${uid}`;   // cabinet gradient
+  const GF  = `gf-${uid}`;   // fan gradient
+  const GDP = `gdp-${uid}`;  // duct gradient — exhaust
+  const GDI = `gdi-${uid}`;  // duct gradient — intake
+  const FSH = `fsh-${uid}`;  // drop-shadow filter
+
+  const defs = `
+    <!-- Path arrowhead markers -->
+    <marker id="${MK}" markerWidth="12" markerHeight="8" refX="10" refY="4" orient="auto">
+      <polygon points="0 0,12 4,0 8" fill="${PC}"/>
+    </marker>
+    <marker id="${MKL}" markerWidth="12" markerHeight="8" refX="2" refY="4" orient="auto">
+      <polygon points="12 0,0 4,12 8" fill="${PC}"/>
+    </marker>
+
+    <!-- RC Slab gradient -->
+    <linearGradient id="${GS}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#c5d5db"/>
+      <stop offset="40%"  stop-color="${SLAB_BASE}"/>
+      <stop offset="100%" stop-color="${SLAB_DARK}"/>
+    </linearGradient>
+
+    <!-- RC Wall gradient -->
+    <linearGradient id="${GW}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%"   stop-color="#c5d5db"/>
+      <stop offset="50%"  stop-color="${WALL_BASE}"/>
+      <stop offset="100%" stop-color="${WALL_DARK}"/>
+    </linearGradient>
+
+    <!-- DG Cabinet gradient -->
+    <linearGradient id="${GC}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%"   stop-color="#5a6880"/>
+      <stop offset="60%"  stop-color="${CAB_BASE}"/>
+      <stop offset="100%" stop-color="${CAB_TRIM}"/>
+    </linearGradient>
+
+    <!-- Fan housing gradient -->
+    <radialGradient id="${GF}" cx="40%" cy="35%" r="65%">
+      <stop offset="0%"   stop-color="#4d7a90"/>
+      <stop offset="60%"  stop-color="${FAN_FACE}"/>
+      <stop offset="100%" stop-color="${FAN_RING}"/>
+    </radialGradient>
+
+    <!-- Exhaust duct gradient -->
+    <linearGradient id="${GDP}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#f59e0b"/>
+      <stop offset="50%"  stop-color="${DC_EX}"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+
+    <!-- Intake duct gradient -->
+    <linearGradient id="${GDI}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#60a5fa"/>
+      <stop offset="50%"  stop-color="${DC_IN}"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+
+    <!-- Drop shadow filter -->
+    <filter id="${FSH}" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="2" dy="3" stdDeviation="3" flood-color="#00000040"/>
+    </filter>`;
+
+  /* ═══ HELPERS ═══ */
+
+  /* Rebar dots inside a slab — coloured circles with highlight ring */
+  function slabDots(x,y,w,h){
+    const cols=Math.floor(w/28), rows=3;
+    const sx=w/(cols+1), sy=h/(rows+1);
+    let d="";
+    for(let r=1;r<=rows;r++)
+      for(let c=1;c<=cols;c++){
+        const cx2=f(x+c*sx), cy2=f(y+r*sy);
+        d+=`<circle cx="${cx2}" cy="${cy2}" r="5" fill="${DOT_RING}"/>`;
+        d+=`<circle cx="${cx2}" cy="${cy2}" r="3.5" fill="${DOT_CLR}"/>`;
+        d+=`<circle cx="${f(x+c*sx-1.2)}" cy="${f(y+r*sy-1.2)}" r="1.2" fill="#3a7a94" opacity="0.5"/>`;
+      }
+    return d;
+  }
+
+  /* RC Slab — gradient fill + rebar dots + label */
+  function drawSlab(x,y,w,h,lbl){
+    return `
+      <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"
+        fill="url(#${GS})" stroke="${SLAB_DARK}" stroke-width="2.5"/>
+      ${slabDots(x,y,w,h)}
+      <!-- slab top highlight line -->
+      <line x1="${f(x+2)}" y1="${f(y+1.5)}" x2="${f(x+w-2)}" y2="${f(y+1.5)}" stroke="#d0e4ea" stroke-width="1.5" opacity="0.6"/>
+      <text x="${f(x+w/2)}" y="${f(y+h/2+5)}" text-anchor="middle" font-size="11" font-weight="bold"
+        fill="white" font-family="Arial" letter-spacing="1">${lbl}</text>`;
+  }
+
+  /* RC Wall — gradient fill + diagonal hatch + rotated label */
+  function drawWall(x,y,w,h,lbl){
+    const step=14, cid=`wc${uid}${x|0}`;
+    let ln=`<clipPath id="${cid}"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"/></clipPath>`;
+    ln+=`<g clip-path="url(#${cid})" opacity="0.25">`;
+    for(let i=-h;i<w+h;i+=step){
+      ln+=`<line x1="${f(x+i)}" y1="${f(y)}" x2="${f(x+i+h)}" y2="${f(y+h)}" stroke="${HATCH_CLR}" stroke-width="1.2"/>`;
+      ln+=`<line x1="${f(x+i+h)}" y1="${f(y)}" x2="${f(x+i)}" y2="${f(y+h)}" stroke="${HATCH_CLR}" stroke-width="1.2"/>`;
+    }
+    ln+=`</g>`;
+    return `
+      <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"
+        fill="url(#${GW})" stroke="${WALL_DARK}" stroke-width="2.5"/>
+      ${ln}
+      <!-- edge highlight -->
+      <line x1="${f(x+1.5)}" y1="${f(y+4)}" x2="${f(x+1.5)}" y2="${f(y+h-4)}" stroke="#d8e8ed" stroke-width="1.5" opacity="0.5"/>
+      <text x="${f(x+w/2)}" y="${f(y+h/2+4)}" text-anchor="middle" font-size="9" font-weight="bold"
+        fill="#2c4a55" font-family="Arial" transform="rotate(-90,${f(x+w/2)},${f(y+h/2)})">${lbl}</text>`;
+  }
+
+  /* Louvre grille — angled aluminium slats with shadow effect */
+  function drawLouvre(x,y,w,h,isExhaust){
+    const nSlats=8;
+    const slH=(h-10)/nSlats - 1.5;
+    const slColor = isExhaust ? "#fbbf24" : "#93c5fd";
+    const slStroke = isExhaust ? "#b45309" : "#2563eb";
+    const frameColor = isExhaust ? "#7c2d12" : "#1e3a5f";
+    let sl="";
+    for(let i=0;i<nSlats;i++){
+      const sy2=y+6+i*(h-10)/nSlats;
+      // Slanted slat (angled blade look)
+      sl+=`<rect x="${f(x+3)}" y="${f(sy2)}" width="${f(w-6)}" height="${f(slH)}"
+        fill="${slColor}" stroke="${slStroke}" stroke-width="0.7" rx="1" opacity="0.9"/>`;
+      // Slat shadow line
+      sl+=`<line x1="${f(x+3)}" y1="${f(sy2+slH)}" x2="${f(x+w-3)}" y2="${f(sy2+slH)}" stroke="${slStroke}" stroke-width="0.5" opacity="0.4"/>`;
+    }
+    return `
+      <!-- Louvre outer frame -->
+      <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${frameColor}" stroke="#0f172a" stroke-width="2" rx="3"/>
+      <!-- Inner shadow -->
+      <rect x="${f(x+2)}" y="${f(y+2)}" width="${f(w-4)}" height="${f(h-4)}" fill="none" stroke="#00000030" stroke-width="2" rx="2"/>
+      ${sl}
+      <!-- Louvre label -->
+      <text x="${f(x+w/2)}" y="${f(y-5)}" text-anchor="middle" font-size="8" font-weight="bold"
+        fill="${isExhaust?'#b45309':'#1d4ed8'}" font-family="Arial">${isExhaust?'EXH':'INT'}</text>`;
+  }
+
+  /* SOURCE box + ducts + louvres */
+  function drawDGSet(){
+    // SOURCE box — centred in plant room, sits on floor
+    const srcW  = 100;
+    const srcH  = 80;
+    const srcX  = IL + (IW - srcW) / 2;   // horizontally centred
+    const srcBY = PB;                       // sits on floor slab inner face
+    const srcTY = srcBY - srcH;
+
+    // Duct height
+    const dH = 26;
+    const louvH = 42;
+
+    // ── Intake duct: short stub at top of room, NOT connected to SOURCE box ──
+    const inExitY  = PT + PH * 0.18;    // near top of plant room
+    const inDH     = 16;                 // thin
+    const inRunY   = inExitY - inDH / 2;
+    const inDuctLen = 80;                // short stub only
+    const inLouvH  = 28;
+
+    // ── Exhaust duct: connects SOURCE box left face to left wall louvre ──
+    const exExitY    = srcTY + srcH * 0.5;  // mid-height of source box
+    const exDH       = 24;
+    const exRunY     = exExitY - exDH / 2;
+    const exDuctStart = srcX;               // flush with source box left edge
+    const exLouvH    = 36;
+
+    return `
+      <!-- ══ INTAKE DUCT (blue) — short stub at top, free end, NOT connected to source ══ -->
+      <rect x="${f(IL)}" y="${f(inRunY)}" width="${f(inDuctLen)}" height="${f(inDH)}"
+        fill="url(#${GDI})" stroke="${DC_BORDER}" stroke-width="1.4"/>
+      <line x1="${f(IL+3)}" y1="${f(inRunY+2)}" x2="${f(IL+inDuctLen-4)}" y2="${f(inRunY+2)}" stroke="#bfdbfe" stroke-width="0.8" opacity="0.55"/>
+      <!-- Open end cap -->
+      <rect x="${f(IL+inDuctLen)}" y="${f(inRunY-2)}" width="6" height="${f(inDH+4)}" fill="#1e3a5f" stroke="#0f172a" stroke-width="1" rx="1"/>
+      <!-- Intake louvre — left wall top -->
+      ${drawLouvre(LWX - 3, inExitY - inLouvH/2, WTHK + 3, inLouvH, false)}
+
+      <!-- ══ EXHAUST DUCT (amber) — connects SOURCE box to left wall louvre ══ -->
+      <rect x="${f(IL)}" y="${f(exRunY)}" width="${f(exDuctStart - IL)}" height="${f(exDH)}"
+        fill="url(#${GDP})" stroke="${DC_BORDER}" stroke-width="1.8"/>
+      <line x1="${f(IL+3)}" y1="${f(exRunY+2)}" x2="${f(exDuctStart-3)}" y2="${f(exRunY+2)}" stroke="#fde68a" stroke-width="1" opacity="0.55"/>
+      <!-- Exhaust louvre — left wall mid -->
+      ${drawLouvre(LWX - 3, exExitY - exLouvH/2, WTHK + 3, exLouvH, true)}
+
+      <!-- ══ SOURCE BOX ══ -->
+      <rect x="${f(srcX+2)}" y="${f(srcTY+2)}" width="${f(srcW)}" height="${f(srcH)}" fill="#00000018" rx="3"/>
+      <rect x="${f(srcX)}" y="${f(srcTY)}" width="${f(srcW)}" height="${f(srcH)}"
+        fill="#e2e8f0" stroke="#334155" stroke-width="2.5" rx="3"/>
+      <text x="${f(srcX + srcW/2)}" y="${f(srcTY + srcH/2 + 5)}" text-anchor="middle"
+        font-size="13" fill="#1e293b" font-family="Arial" font-weight="bold" letter-spacing="1">SOURCE</text>`;
+  }
+
+  /* Door on right inner wall */
+  function drawDoor(botY, dh){
+    const dw=44, dx=IR-dw/2-2;
+    return `
+      <!-- Door frame (steel) -->
+      <rect x="${f(dx-4)}" y="${f(botY-dh-5)}" width="${f(dw+10)}" height="${f(dh+5)}"
+        fill="#292524" stroke="#1c1917" stroke-width="2" rx="2"/>
+      <!-- Door leaf -->
+      <rect x="${f(dx+1)}" y="${f(botY-dh)}" width="${f(dw)}" height="${f(dh)}"
+        fill="#78350f" stroke="#451a03" stroke-width="1.5" rx="1"/>
+      <!-- Door panel top -->
+      <rect x="${f(dx+5)}" y="${f(botY-dh+5)}" width="${f(dw-10)}" height="${f(dh*0.40)}"
+        fill="#92400e" stroke="#78350f" stroke-width="1" rx="2"/>
+      <!-- Door panel bottom -->
+      <rect x="${f(dx+5)}" y="${f(botY-dh*0.52)}" width="${f(dw-10)}" height="${f(dh*0.40)}"
+        fill="#92400e" stroke="#78350f" stroke-width="1" rx="2"/>
+      <!-- Door handle -->
+      <circle cx="${f(dx+dw-9)}" cy="${f(botY-dh*0.5)}" r="5" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>
+      <circle cx="${f(dx+dw-9)}" cy="${f(botY-dh*0.5)}" r="2" fill="#fde68a"/>
+      <!-- DOOR label above -->
+      <rect x="${f(IR-18)}" y="${f(botY-dh-20)}" width="38" height="14" fill="#92400e" rx="3"/>
+      <text x="${f(IR)}" y="${f(botY-dh-10)}" text-anchor="middle" font-size="9" fill="white" font-weight="bold" font-family="Arial">DOOR</text>`;
+  }
+
+  /* Colored arrows — slimmer so badges stay visible */
+  function arrowR(x1,y1,x2,y2,dashed){
+    return `
+      <line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"
+        stroke="${PC}" stroke-width="2" stroke-linecap="round" opacity="0.25"
+        ${dashed?'stroke-dasharray="13,5"':''}/>
+      <line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"
+        stroke="${PC}" stroke-width="5" stroke-linecap="round"
+        ${dashed?'stroke-dasharray="13,5"':''} marker-end="url(#${MK})"/>`;
+  }
+  function arrowL(x1,y1,x2,y2){
+    return `
+      <line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"
+        stroke="${PC}" stroke-width="2" stroke-linecap="round" opacity="0.25"/>
+      <line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"
+        stroke="${PC}" stroke-width="5" stroke-linecap="round" marker-end="url(#${MKL})"/>`;
+  }
+
+  /* Badge label — pill shape with shadow */
+  function badge(cx,cy,txt){
+    const bw = txt.length * 7.8 + 28;
+    return `
+      <rect x="${f(cx-bw/2+2)}" y="${f(cy-11)}" width="${f(bw)}" height="24" fill="#00000030" rx="7"/>
+      <rect x="${f(cx-bw/2)}" y="${f(cy-13)}" width="${f(bw)}" height="24" fill="${PC}" rx="7"/>
+      <rect x="${f(cx-bw/2+2)}" y="${f(cy-11)}" width="${f(bw-4)}" height="10" fill="white" rx="4" opacity="0.15"/>
+      <text x="${f(cx)}" y="${f(cy+5)}" text-anchor="middle" font-size="11" font-weight="bold"
+        fill="white" font-family="Arial" letter-spacing="0.5">${txt}</text>`;
+  }
+
+  /* Receiver — simple circle with label */
+  function receiver(cx,cy){
+    const RC = PC;
+    return `
+      <!-- Receiver circle -->
+      <circle cx="${f(cx)}" cy="${f(cy)}" r="22" fill="${RC}" opacity="0.15" stroke="${RC}" stroke-width="2"/>
+      <circle cx="${f(cx)}" cy="${f(cy)}" r="16" fill="white" stroke="${RC}" stroke-width="2.5"/>
+      <text x="${f(cx)}" y="${f(cy+4)}" text-anchor="middle" font-size="8" font-weight="bold"
+        fill="${RC}" font-family="Arial">R</text>
+      <!-- Label below -->
+      <text x="${f(cx)}" y="${f(cy+34)}" text-anchor="middle" font-size="9" font-weight="bold"
+        fill="${RC}" font-family="Arial">Receiver</text>
+      <text x="${f(cx)}" y="${f(cy+46)}" text-anchor="middle" font-size="9"
+        fill="${RC}" font-family="Arial">${dist} m</text>`;
+  }
+
+  /* ═══ ASSEMBLE SVG ═══ */
+
+  let svg = `<defs>${defs}</defs>
+
+    <!-- ── Soft blueprint-style background ── -->
+    <rect x="0" y="0" width="${SW}" height="${SH}" fill="#f1f5f9"/>
+    <!-- Subtle grid pattern for professional look -->
+    <pattern id="grid-${uid}" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#cbd5e1" stroke-width="0.4"/>
+    </pattern>
+    <rect x="0" y="0" width="${SW}" height="${SH}" fill="url(#grid-${uid})" opacity="0.5"/>
+
+    <!-- ── UPPER FLOOR SPACE ── -->
+    <rect x="${f(IL)}" y="${f(URT)}" width="${f(IW)}" height="${f(TSY-URT)}"
+      fill="${UPPER_BG}" stroke="${UPPER_STK}" stroke-width="1.5" rx="2"/>
+    <!-- Upper space diagonal hatch to show it's an adjacent room -->
+    <pattern id="up-hatch-${uid}" width="10" height="10" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="10" x2="10" y2="0" stroke="${UPPER_STK}" stroke-width="0.6" opacity="0.4"/>
+    </pattern>
+    <rect x="${f(IL)}" y="${f(URT)}" width="${f(IW)}" height="${f(TSY-URT)}"
+      fill="url(#up-hatch-${uid})" opacity="0.5"/>
+    <text x="${f(IL+IW/2)}" y="${f(URT+(TSY-URT)/2+5)}" text-anchor="middle"
+      font-size="12" font-weight="bold" fill="#1d4ed8" font-family="Arial" letter-spacing="1">UPPER FLOOR SPACE</text>
+
+    <!-- ── LOWER FLOOR SPACE ── -->
+    <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
+      fill="${LOWER_BG}" stroke="${LOWER_STK}" stroke-width="1.5" rx="2"/>
+    <pattern id="lo-hatch-${uid}" width="10" height="10" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="10" x2="10" y2="0" stroke="${LOWER_STK}" stroke-width="0.6" opacity="0.4"/>
+    </pattern>
+    <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
+      fill="url(#lo-hatch-${uid})" opacity="0.5"/>
+    <text x="${f(IL+IW/2)}" y="${f(BSY+STHK+(LRB-BSY-STHK)/2+5)}" text-anchor="middle"
+      font-size="12" font-weight="bold" fill="#15803d" font-family="Arial" letter-spacing="1">LOWER FLOOR SPACE</text>
+
+    <!-- ── PLANT ROOM INTERIOR ── -->
+    <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="${f(PH)}" fill="${PLANT_BG}"/>
+    <!-- Inner ambient shadow -->
+    <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="8" fill="#00000008"/>
+    <rect x="${f(IL)}" y="${f(PB-6)}" width="${f(IW)}" height="6" fill="#00000010"/>
+
+    <!-- ── CEILING SLAB (RC) ── -->
+    ${drawSlab(LWX, TSY, RWX-LWX, STHK, "RC CEILING SLAB")}
+
+    <!-- ── FLOOR SLAB (RC) ── -->
+    ${drawSlab(LWX, BSY, RWX-LWX, STHK, "RC FLOOR SLAB")}
+
+    <!-- ── LEFT WALL (RC) ── -->
+    ${drawWall(LWX, PT, WTHK, PH, "RC WALL")}
+
+    <!-- ── RIGHT WALL (RC) ── -->
+    ${drawWall(IR, PT, WTHK, PH, "RC WALL")}
+
+    <!-- Plant room crisp border -->
+    <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="${f(PH)}" fill="none" stroke="${PLANT_BORDER}" stroke-width="2"/>
+
+    <!-- Plant room title tag -->
+    <rect x="${f(IL+8)}" y="${f(PT+5)}" width="210" height="18" fill="#1e3a5f" rx="4" opacity="0.85"/>
+    <text x="${f(IL+16)}" y="${f(PT+17)}" font-size="11" font-weight="bold" fill="#e2e8f0" font-family="Arial" letter-spacing="0.5">PLANT ROOM (Source Room)</text>
+
+    <!-- ── DG SET + Ducts + Louvres ── -->
+    ${drawDGSet()}
+
+    <!-- ── DIMENSION ANNOTATIONS ── -->
+    <!-- Slab thickness arrow (left of wall, between TSY and PT) -->
+    <line x1="${f(LWX-10)}" y1="${f(TSY)}" x2="${f(LWX-10)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-16)}" y1="${f(TSY)}" x2="${f(LWX-4)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-16)}" y1="${f(PT)}"  x2="${f(LWX-4)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(LWX-130)}" y="${f(TSY+STHK/2+4)}" text-anchor="end" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${Math.round(STHK*10)} mm slab</text>
+
+    <!-- Room height dimension (far left vertical) -->
+    <line x1="${f(LWX-130)}" y1="${f(PT)}" x2="${f(LWX-130)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <line x1="${f(LWX-137)}" y1="${f(PT)}" x2="${f(LWX-123)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-137)}" y1="${f(PB)}" x2="${f(LWX-123)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(LWX-141)}" y="${f(PT+PH/2+4)}" text-anchor="end" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
+
+    <!-- Room width dimension (above ceiling slab) -->
+    <line x1="${f(IL)}" y1="${f(TSY-16)}" x2="${f(IR)}" y2="${f(TSY-16)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <line x1="${f(IL)}" y1="${f(TSY-22)}" x2="${f(IL)}" y2="${f(TSY-10)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(IR)}" y1="${f(TSY-22)}" x2="${f(IR)}" y2="${f(TSY-10)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(IL+IW/2)}" y="${f(TSY-19)}" text-anchor="middle" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">L=${L} m</text>
+
+    <!-- Room spec text -->
+    <text x="${f(IL+8)}" y="${f(TSY-38)}" font-size="10" fill="#475569" font-family="Arial" font-weight="600">Room: ${L} m (L) × ${W} m (W) × ${Ht} m (H)</text>`;
+
+  /* ═══ PATH-SPECIFIC: arrows + badge + receiver ═══
+   *
+   *  EXHAUST         → arrow goes LEFT out of left wall (upper louvre)
+   *                    badge + receiver outside LEFT wall
+   *  INTAKE          → arrow goes RIGHT into left wall (lower louvre)
+   *                    badge + receiver outside LEFT wall
+   *  THROUGH_WALL    → arrow goes RIGHT out of right wall
+   *                    badge + receiver outside RIGHT wall
+   *  THROUGH_DOOR    → arrow goes RIGHT out through door in right wall
+   *                    badge + receiver outside RIGHT wall
+   *  THROUGH_CEILING_ABOVE → arrow goes UP through ceiling slab
+   *                    badge + receiver in UPPER floor space
+   *  THROUGH_CEILING_BELOW → arrow goes DOWN through floor slab
+   *                    badge + receiver in LOWER floor space
+   */
+  let pSvg = "";
+
+  // Louvre Y positions — intake is a short top stub, exhaust connects to source box mid
+  const inLouvCY = PT + PH * 0.18;        // intake top stub louvre
+  const exLouvCY = (PB - 80) + 80 * 0.5; // exhaust = source box mid-height ≈ 365
+
+  // Outside-left badge/receiver positions
+  // Badge is ABOVE the arrow, receiver is BELOW badge, all in left zone (0–LWX)
+  const LBX = LWX - 90;    // badge centre X (fits in 90px left of wall)
+
+  // Outside-right badge/receiver positions
+  const RBX = RWX + 110;
+  const RRX = RWX + 220;
+
+  // Collect arrows and badges separately — badges drawn last so always on top
+  let arrowsSvg = "", badgesSvg = "";
+
+  if(path === "exhaust"){
+    const arrY = exLouvCY;   // lower louvre
+    arrowsSvg += arrowL(LWX - 6, arrY, LWX - 80, arrY);
+    badgesSvg += badge(LBX, arrY - 46, "EXHAUST");
+    badgesSvg += receiver(LBX, arrY + 36);
+
+  } else if(path === "intake"){
+    const arrY = inLouvCY;   // upper louvre
+    arrowsSvg += arrowR(LWX - 80, arrY, LWX - 4, arrY, false);
+    badgesSvg += badge(LBX, arrY - 46, "INTAKE");
+    badgesSvg += receiver(LBX, arrY + 36);
+
+  } else if(path === "through_door"){
+    const dh = PH * 0.65;
+    arrowsSvg += drawDoor(PB, dh);
+    const arrY = PT + PH * 0.52;
+    arrowsSvg += arrowR(IL + IW*0.55, arrY, RWX + 55, arrY, false);
+    // Badge ABOVE arrow, receiver well right and below badge
+    badgesSvg += badge(RBX, arrY - 40, "THROUGH DOOR");
+    badgesSvg += receiver(RRX, arrY + 10);
+
+  } else if(path === "through_wall"){
+    const arrY = PT + PH * 0.46;
+    arrowsSvg += arrowR(IL + IW*0.1, arrY, RWX + 55, arrY, true);
+    arrowsSvg += `<rect x="${f(IR)}" y="${f(PT+PH*0.28)}" width="${f(WTHK)}" height="${f(PH*0.38)}" fill="${PC}" opacity="0.2" rx="2"/>`;
+    badgesSvg += badge(RBX, arrY - 40, "THROUGH WALL");
+    badgesSvg += receiver(RRX, arrY + 10);
+
+  } else if(path === "through_ceiling_above"){
+    const arrX    = IL + IW * 0.45;
+    const arrBadX = arrX + 100;  // badge to the RIGHT of arrow, not on it
+    arrowsSvg += arrowR(arrX, PT + PH*0.55, arrX, TSY - 10, false);
+    arrowsSvg += `<rect x="${f(arrX-30)}" y="${f(TSY)}" width="60" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    // Badge right of arrow at mid-room height — not on the arrow line
+    badgesSvg += badge(arrBadX, PT + PH*0.42, "THROUGH CEILING ABOVE");
+    // Receiver in upper space, right side
+    badgesSvg += receiver(Math.min(IR - 55, arrX + 185), URT + 22);
+
+  } else if(path === "through_ceiling_below"){
+    const arrX    = IL + IW * 0.45;
+    const arrBadX = arrX + 100;  // badge to the RIGHT of arrow
+    const lowerMid = BSY + STHK + (LRB - BSY - STHK) * 0.45;
+    arrowsSvg += arrowR(arrX, PT + PH*0.45, arrX, lowerMid, false);
+    arrowsSvg += `<rect x="${f(arrX-30)}" y="${f(BSY)}" width="60" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    // Badge right of arrow at upper plant room height — clearly visible
+    badgesSvg += badge(arrBadX, PT + PH*0.28, "THROUGH CEILING BELOW");
+    // Receiver in lower space, right side
+    badgesSvg += receiver(Math.min(IR - 55, arrX + 185), BSY + STHK + (LRB - BSY - STHK) * 0.3);
+  }
+
+  pSvg = arrowsSvg + badgesSvg;  // badges always on top of arrows
+
+  /* ── Legend bar ── */
+  const LY = SH - 22;
+  const legend = `
+    <!-- Legend background -->
+    <rect x="1" y="${f(LY-18)}" width="${SW-2}" height="30" fill="#1e293b" rx="0"/>
+    <rect x="1" y="${f(LY-18)}" width="${SW-2}" height="4"  fill="#334155" rx="0"/>
+
+    <!-- RC Slab swatch -->
+    <rect x="12" y="${f(LY-11)}" width="22" height="13" fill="url(#${GS})" stroke="${SLAB_DARK}" stroke-width="1" rx="2"/>
+    <circle cx="19" cy="${f(LY-5)}" r="3" fill="${DOT_CLR}"/>
+    <circle cx="27" cy="${f(LY-5)}" r="3" fill="${DOT_CLR}"/>
+    <text x="38" y="${f(LY+3)}" font-size="10" fill="#cbd5e1" font-weight="bold" font-family="Arial">RC Slab/Wall</text>
+
+    <!-- Plant Room swatch -->
+    <rect x="140" y="${f(LY-11)}" width="22" height="13" fill="${PLANT_BG}" stroke="#78909c" stroke-width="1" rx="2"/>
+    <text x="166" y="${f(LY+3)}" font-size="10" fill="#cbd5e1" font-weight="bold" font-family="Arial">Plant Room</text>
+
+    <!-- Exhaust duct swatch -->
+    <rect x="260" y="${f(LY-11)}" width="22" height="13" fill="url(#${GDP})" stroke="${DC_BORDER}" stroke-width="1" rx="2"/>
+    <text x="286" y="${f(LY+3)}" font-size="10" fill="#fbbf24" font-weight="bold" font-family="Arial">Exhaust Duct</text>
+
+    <!-- Intake duct swatch -->
+    <rect x="385" y="${f(LY-11)}" width="22" height="13" fill="url(#${GDI})" stroke="${DC_BORDER}" stroke-width="1" rx="2"/>
+    <text x="411" y="${f(LY+3)}" font-size="10" fill="#93c5fd" font-weight="bold" font-family="Arial">Intake Duct</text>
+
+    <!-- Sound path indicator -->
+    <line x1="510" y1="${f(LY-5)}" x2="535" y2="${f(LY-5)}" stroke="${PC}" stroke-width="6" stroke-linecap="round"/>
+    <polygon points="535,${f(LY-10)} 547,${f(LY-5)} 535,${f(LY)}" fill="${PC}"/>
+    <text x="552" y="${f(LY+3)}" font-size="10" fill="${PC}" font-weight="bold" font-family="Arial">Path: ${pathLabel}</text>
+
+    <!-- Room spec -->
+    <text x="${SW-10}" y="${f(LY+3)}" text-anchor="end" font-size="9" fill="#94a3b8" font-family="Arial">${L}×${W}×${Ht} m  |  Rcvr ${dist} m</text>`;
+
+  svg += pSvg + legend;
+
+  return `
+<div style="margin:10px 0 20px;page-break-inside:avoid;overflow:hidden">
+  <div style="font-family:'Times New Roman',serif;font-size:9.5pt;font-weight:bold;color:#1e3a5f;
+              margin-bottom:6px;text-align:center;letter-spacing:0.06em;text-transform:uppercase">
+    Fig. 2 &mdash; Space Geometry &amp; Sound Transmission Path &nbsp;&bull;&nbsp; ${pathLabel}
+  </div>
+  <svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH}"
+       viewBox="0 0 ${SW} ${SH}" overflow="hidden"
+       style="max-width:100%;height:auto;display:block;margin:0 auto;
+              border:2px solid #334155;border-radius:6px;
+              box-shadow:0 4px 16px rgba(0,0,0,0.18);background:#f1f5f9">
+    ${svg}
+  </svg>
+</div>`;
+}
+
+
+/**
+ * buildNCCurveGraph — NC curves with measured Lp plotted
+ * Plots NC-20 to NC-80 family curves + the calculated Lp line
+ */
+function buildNCCurveGraph(allPathResults, reqNC=50){
+  const SW=700, SH=320;
+  const padL=55, padR=120, padT=30, padB=55;
+  const cW=SW-padL-padR, cH=SH-padT-padB;
+
+  const freqLabels=["63","125","250","500","1k","2k","4k","8k"];
+  const yMin=0, yMax=100;
+  const yRange=yMax-yMin;
+
+  function xPx(i){ return padL+i*(cW/(BANDS.length-1)); }
+  function yPx(v){ return padT+cH-((v-yMin)/yRange)*cH; }
+
+  // Grid
+  let grid="";
+  for(let v=0;v<=100;v+=10){
+    const y=yPx(v);
+    grid+=`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${padL+cW}" y2="${y.toFixed(1)}" stroke="#e0e0e0" stroke-width="${v%20===0?1:0.5}"/>`;
+    grid+=`<text x="${padL-4}" y="${(y+3.5).toFixed(1)}" text-anchor="end" font-size="8" fill="#444">${v}</text>`;
+  }
+  for(let i=0;i<BANDS.length;i++){
+    const x=xPx(i);
+    grid+=`<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT+cH}" stroke="#e0e0e0" stroke-width="0.5"/>`;
+    grid+=`<text x="${x.toFixed(1)}" y="${(padT+cH+14).toFixed(1)}" text-anchor="middle" font-size="8" fill="#333">${freqLabels[i]}</text>`;
+  }
+
+  // NC curves — vibrant colour ramp from teal (low) to red (high)
+  const ncRamp=["#06b6d4","#0ea5e9","#6366f1","#8b5cf6","#a855f7","#ec4899","#f43f5e","#ef4444","#dc2626","#b91c1c","#991b1b","#7f1d1d","#450a0a"];
+  const ncFiltered=NC_TABLE.filter(r=>r.nc%10===0||r.nc===20);
+  let ncLines="", ncLabels="";
+  ncFiltered.forEach((row,ri)=>{
+    const isReq=row.nc===reqNC;
+    const col=ncRamp[ri%ncRamp.length];
+    const sw=isReq?2.5:1;
+    const pts=row.vals.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(v).toFixed(1)}`).join(" ");
+    ncLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${sw}" opacity="${isReq?1:0.75}"/>`;
+    if(isReq) ncLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="4" opacity="0.2"/>`;
+    const lastV=row.vals[row.vals.length-1];
+    ncLabels+=`<text x="${(padL+cW+4).toFixed(1)}" y="${(yPx(lastV)+3.5).toFixed(1)}" font-size="7.5" fill="${col}" font-weight="${isReq?"bold":"normal"}">NC-${row.nc}${isReq?" ✓":""}</text>`;
+  });
+
+  // Measured Lp lines for each path — bold vivid colours
+  const pathColors=["#f43f5e","#22c55e","#a855f7","#f97316","#3b82f6","#06b6d4"];
+  let lpLines="";
+  Object.entries(allPathResults).forEach(([pathKey,lpArr],pi)=>{
+    const col=pathColors[pi%pathColors.length];
+    const pts=lpArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(Math.min(v,yMax)).toFixed(1)}`).join(" ");
+    lpLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpArr.forEach((v,i)=>{
+      lpLines+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(Math.min(v,yMax)).toFixed(1)}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    });
+    // Legend entry
+    const lY=padT+12+pi*17;
+    lpLines+=`<line x1="${SW-padR+4}" y1="${lY}" x2="${SW-padR+22}" y2="${lY}" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpLines+=`<circle cx="${SW-padR+13}" cy="${lY}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    lpLines+=`<text x="${SW-padR+26}" y="${lY+4}" font-size="7.5" fill="${col}" font-weight="bold">${PATH_SHORT[pathKey]||pathKey}</text>`;
+  });
+
+  return `
+<div style="margin:8px 0 14px;page-break-inside:avoid">
+  <div style="font-family:'Times New Roman',serif;font-size:8.5pt;font-weight:bold;color:#1e3a5f;margin-bottom:3px;text-align:center">
+    Fig. 3 — NC (Noise Criteria) Curves with Calculated Sound Pressure Levels &nbsp;|&nbsp; Required: NC-${reqNC}
+  </div>
+  <svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH}" style="max-width:100%;height:auto;display:block;margin:0 auto;border:1.5px solid #bfdbfe;background:linear-gradient(180deg,#f8fafc 0%,#f0f9ff 100%);border-radius:3px">
+    ${grid}
+    <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+cH}" stroke="#334155" stroke-width="1.2"/>
+    <line x1="${padL}" y1="${padT+cH}" x2="${padL+cW}" y2="${padT+cH}" stroke="#334155" stroke-width="1.2"/>
+    ${ncLines}
+    ${ncLabels}
+    ${lpLines}
+    <text x="${padL-40}" y="${padT+cH/2}" transform="rotate(-90,${padL-40},${padT+cH/2})" text-anchor="middle" font-size="8.5" fill="#334155">Sound Pressure Level, Lp (dB)</text>
+    <text x="${padL+cW/2}" y="${SH-8}" text-anchor="middle" font-size="8.5" fill="#334155">Octave Band Centre Frequency (Hz)</text>
+    <text x="${padL+cW+4}" y="${padT-8}" font-size="7.5" fill="#64748b" font-style="italic">NC curves</text>
+    <text x="${SW-padR+4}" y="${padT-8}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Lp paths:</text>
+  </svg>
+</div>`;
+}
+
+/**
+ * buildNRCurveGraph — NR curves with measured Lp plotted
+ * Plots selected NR curves (NR-20 to NR-80, every 10) + calculated Lp
+ */
+function buildNRCurveGraph(allPathResults, reqNR=50){
+  const SW=700, SH=320;
+  const padL=55, padR=120, padT=30, padB=55;
+  const cW=SW-padL-padR, cH=SH-padT-padB;
+
+  const freqLabels=["63","125","250","500","1k","2k","4k","8k"];
+  const yMin=0, yMax=110;
+  const yRange=yMax-yMin;
+
+  function xPx(i){ return padL+i*(cW/(BANDS.length-1)); }
+  function yPx(v){ return padT+cH-((v-yMin)/yRange)*cH; }
+
+  let grid="";
+  for(let v=0;v<=110;v+=10){
+    const y=yPx(v);
+    grid+=`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${padL+cW}" y2="${y.toFixed(1)}" stroke="#e0e0e0" stroke-width="${v%20===0?1:0.5}"/>`;
+    grid+=`<text x="${padL-4}" y="${(y+3.5).toFixed(1)}" text-anchor="end" font-size="8" fill="#444">${v}</text>`;
+  }
+  for(let i=0;i<BANDS.length;i++){
+    const x=xPx(i);
+    grid+=`<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT+cH}" stroke="#e0e0e0" stroke-width="0.5"/>`;
+    grid+=`<text x="${x.toFixed(1)}" y="${(padT+cH+14).toFixed(1)}" text-anchor="middle" font-size="8" fill="#333">${freqLabels[i]}</text>`;
+  }
+
+  // NR curves — vibrant warm-to-cool ramp
+  const nrLevels=[10,20,30,40,50,60,70,80];
+  const nrRamp=["#06b6d4","#0ea5e9","#6366f1","#8b5cf6","#ec4899","#f43f5e","#ef4444","#b91c1c"];
+  let nrLines="", nrLabels="";
+  nrLevels.forEach((level,ci)=>{
+    const row=findRowByNR(level);
+    const isReq=level===reqNR;
+    const col=nrRamp[ci%nrRamp.length];
+    const sw=isReq?2.5:1.1;
+    const pts=row.left.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(Math.max(0,Math.min(v,yMax))).toFixed(1)}`).join(" ");
+    nrLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${sw}" opacity="${isReq?1:0.8}"/>`;
+    if(isReq) nrLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="4" opacity="0.2"/>`;
+    const lastV=row.left[row.left.length-1];
+    nrLabels+=`<text x="${(padL+cW+4).toFixed(1)}" y="${(yPx(Math.max(0,Math.min(lastV,yMax)))+3.5).toFixed(1)}" font-size="7.5" fill="${col}" font-weight="${isReq?"bold":"normal"}">NR-${level}${isReq?" ✓":""}</text>`;
+  });
+
+  // Measured Lp lines — vivid colours
+  const pathColorsNR=["#f43f5e","#22c55e","#a855f7","#f97316","#3b82f6","#06b6d4"];
+  let lpLines="";
+  Object.entries(allPathResults).forEach(([pathKey,lpArr],pi)=>{
+    const col=pathColorsNR[pi%pathColorsNR.length];
+    const pts=lpArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(Math.min(v,yMax)).toFixed(1)}`).join(" ");
+    lpLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpArr.forEach((v,i)=>{
+      lpLines+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(Math.min(v,yMax)).toFixed(1)}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    });
+    const lY=padT+12+pi*17;
+    lpLines+=`<line x1="${SW-padR+4}" y1="${lY}" x2="${SW-padR+22}" y2="${lY}" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpLines+=`<circle cx="${SW-padR+13}" cy="${lY}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    lpLines+=`<text x="${SW-padR+26}" y="${lY+4}" font-size="7.5" fill="${col}" font-weight="bold">${PATH_SHORT[pathKey]||pathKey}</text>`;
+  });
+
+  return `
+<div style="margin:8px 0 14px;page-break-inside:avoid">
+  <div style="font-family:'Times New Roman',serif;font-size:8.5pt;font-weight:bold;color:#1e3a5f;margin-bottom:3px;text-align:center">
+    Fig. 4 — NR (Noise Rating) Curves with Calculated Sound Pressure Levels &nbsp;|&nbsp; Required: NR-${reqNR}
+  </div>
+  <svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH}" style="max-width:100%;height:auto;display:block;margin:0 auto;border:1.5px solid #bfdbfe;background:linear-gradient(180deg,#f8fafc 0%,#f0f9ff 100%);border-radius:3px">
+    ${grid}
+    <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+cH}" stroke="#334155" stroke-width="1.2"/>
+    <line x1="${padL}" y1="${padT+cH}" x2="${padL+cW}" y2="${padT+cH}" stroke="#334155" stroke-width="1.2"/>
+    ${nrLines}
+    ${nrLabels}
+    ${lpLines}
+    <text x="${padL-40}" y="${padT+cH/2}" transform="rotate(-90,${padL-40},${padT+cH/2})" text-anchor="middle" font-size="8.5" fill="#334155">Sound Pressure Level, Lp (dB)</text>
+    <text x="${padL+cW/2}" y="${SH-8}" text-anchor="middle" font-size="8.5" fill="#334155">Octave Band Centre Frequency (Hz)</text>
+    <text x="${padL+cW+4}" y="${padT-8}" font-size="7.5" fill="#64748b" font-style="italic">NR curves</text>
+    <text x="${SW-padR+4}" y="${padT-8}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Lp paths:</text>
+  </svg>
+</div>`;
+}
+
+/* ═══════════════════════════════════════════════════════
    HTML REPORT
    Table columns (13 total):
      [0]  Description / Label
@@ -346,15 +1204,15 @@ function calcLiveReceiverLp(form){
      [5..12]  Octave bands 63–8000 Hz
 ═══════════════════════════════════════════════════════ */
 
-/* Force background colors into print/PDF */
+/* Force background colors into print/PDF — enhanced professional styling */
 const CSS = `
 *{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}
 body{font-family:"Times New Roman",Times,serif;font-size:9pt;color:#000;background:#fff}
-.page{max-width:100%;padding:10px 12px 20px}
-table{border-collapse:collapse;width:100%;margin-bottom:6px;table-layout:fixed}
+.page{max-width:100%;padding:12px 14px 24px}
+table{border-collapse:collapse;width:100%;margin-bottom:8px;table-layout:fixed}
 td,th{border:1px solid #666;padding:2px 3px;vertical-align:middle;font-size:8.5pt;word-wrap:break-word}
-th{background:#d9d9d9;font-weight:bold;text-align:center}
-.gy {background:#e8e8e8}
+th{background:#1e3a5f;color:#fff;font-weight:bold;text-align:center;font-size:8pt}
+.gy {background:#d9d9d9;color:#000}
 .lgy{background:#f2f2f2}
 .yl {background:#ffff00}
 .ayl{background:#fffacd}
@@ -366,8 +1224,33 @@ th{background:#d9d9d9;font-weight:bold;text-align:center}
 .r{text-align:right}
 .pg{page-break-before:always}
 .it{font-style:italic}
+
+/* Classic report header banner */
+.report-banner{
+  background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 60%,#2b4c7e 100%);
+  color:#fff;
+  padding:10px 14px 8px;
+  margin-bottom:10px;
+  border-bottom:3px solid #c0392b;
+}
+.report-banner-title{font-size:13pt;font-weight:bold;letter-spacing:0.5px;font-family:"Times New Roman",serif}
+.report-banner-sub{font-size:8pt;margin-top:3px;opacity:0.85;font-family:"Times New Roman",serif}
+.report-banner-right{text-align:right;font-size:7.5pt;opacity:0.8;font-family:"Times New Roman",serif}
+
+.info-block{border:1px solid #ccc;background:#f9fafb;padding:5px 8px;margin-bottom:8px}
+.section-label{font-size:8pt;font-weight:bold;text-transform:uppercase;letter-spacing:0.4px;color:#1e3a5f;border-bottom:1px solid #1e3a5f;margin-bottom:4px;padding-bottom:2px}
+
+.footer-line{font-size:7pt;color:#888;margin-top:5px;text-align:right;border-top:1px solid #ddd;padding-top:3px}
+.chart-section{border:1px solid #ddd;padding:6px 8px;margin-bottom:10px;background:#fdfdfd;border-radius:2px}
+.chart-section-title{font-size:8pt;font-weight:bold;color:#1e3a5f;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.3px}
+
 @page{size:A4 portrait;margin:8mm 6mm}
-@media print{.page{padding:3px 5px}td,th{font-size:7.5pt;padding:1px 2px}}
+@media print{
+  .page{padding:4px 6px}
+  td,th{font-size:7.5pt;padding:1px 2px}
+  .report-banner{padding:6px 10px 5px}
+  .report-banner-title{font-size:11pt}
+}
 `;
 
 /* ── 13-column table helpers ──
@@ -416,7 +1299,7 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
 
   /* ncNrChoice drives whether A-weighting row is shown */
   const ncNrChoice = rec.ncNrChoice || "dBA";
-  const showAWeight = ncNrChoice === "dBA";   // only show A-wt row when result is in dBA
+  const showAWeight = ncNrChoice === "dBA";
   const reqNC  = Number(rec.requiredNC)  || 50;
   const reqNR  = Number(rec.requiredNR)  || 50;
   const reqDBA = Number(rec.required_dba)|| 65;
@@ -490,13 +1373,8 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   const lpAfter  = BAND_KEYS.map(k=>Number(liveLp[k])||0);
   const dbaB=totalDBA(lpBefore), dbaA=totalDBA(lpAfter);
 
-  /* dB(A) per-band rows: Lp[i] + A_WEIGHT[i] for each band,
-     then logarithmic sum = 10·log10( Σ 10^((Lp[i]+Aw[i])/10) )
-     Formula from ref: SPL_total = 10·log10(10^(SPL1/10)+10^(SPL2/10)+…)
-  */
   const dbaPerBandB = lpBefore.map((v,i)=>r1(v+A_WEIGHT[i]));
   const dbaPerBandA = lpAfter.map((v,i)=>r1(v+A_WEIGHT[i]));
-  // dbaB and dbaA already equal 10·log10(Σ10^((Lp+Aw)/10)) via totalDBA()
 
   const ncCrit    = getNCCriteria(reqNC);
   const nrCrit    = getNRCriteria(reqNR);
@@ -516,7 +1394,6 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
     ? `${reqNR} NR` : `${reqDBA} dB(A)`;
 
   /* ── HTML helpers ── */
-  // All emit exactly the right number of cells — no CSS colspan tricks
   const c   =(t,cls="",span=1)=>span>1?`<td colspan="${span}" class="c ${cls}" style="overflow:hidden">${t??""}</td>`:`<td class="c ${cls}" style="overflow:hidden">${t??""}</td>`;
   const cl  =(t,cls="",span=1)=>span>1?`<td colspan="${span}" class="l ${cls}" style="overflow:hidden">${t??""}</td>`:`<td class="l ${cls}" style="overflow:hidden">${t??""}</td>`;
   const th  =(t,span=1)=>span>1?`<th colspan="${span}" style="overflow:hidden">${t??""}</th>`:`<th style="overflow:hidden">${t??""}</th>`;
@@ -546,36 +1423,70 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   const pg   = pathNum>1 ? `<div class="pg"></div>` : "";
   const date = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
 
-  /* ── Info header block (no borders, matches Excel sheet top) ── */
-  const hdr=`
-<table style="border-collapse:collapse;width:100%;margin-bottom:5px;">
-<tr>
-  <td style="border:none;width:12%;font-weight:bold;font-size:9pt">EQUIPMENT ID:</td>
-  <td style="border:none;width:38%;font-size:9pt">${g.equipmentId||"—"}</td>
-  <td style="border:none;width:12%;font-weight:bold;font-size:9pt">MODEL NUMBER:</td>
-  <td style="border:none;width:38%;font-size:9pt">${g.modelNumber||"—"}</td>
-</tr>
-<tr>
-  <td style="border:none;font-weight:bold;font-size:9pt">NOISE PATH:</td>
-  <td style="border:none;font-size:9pt">${PATH_LABEL[path]||path}</td>
-  <td style="border:none;font-weight:bold;font-size:9pt">RATED kVA:</td>
-  <td style="border:none;font-size:9pt">${g.ratedKva||"—"} kVA</td>
-</tr>
-<tr>
-  <td style="border:none;font-weight:bold;font-size:9pt">BUILDING REF:</td>
-  <td style="border:none;font-size:9pt">${g.buildingRef||"—"}</td>
-  <td style="border:none;font-weight:bold;font-size:9pt">PROJECT:</td>
-  <td style="border:none;font-size:9pt">${project?.name||project?.projectName||"—"}</td>
-</tr>
-<tr>
-  <td style="border:none;font-weight:bold;font-size:9pt">RECEIVER LOCATION:</td>
-  <td style="border:none;font-size:9pt" colspan="3">${rec.description||"—"}</td>
-</tr>
-</table>`;
+  /* ── Professional report banner ── */
+  const banner=`
+<div class="report-banner">
+  <table style="border:none;border-collapse:collapse;width:100%;background:transparent">
+  <tr>
+    <td style="border:none;vertical-align:top;width:70%">
+      <div class="report-banner-title">ACOUSTIC CALCULATION REPORT</div>
+      <div class="report-banner-sub">${project?.name||project?.projectName||"DG-SARIA Acoustic Calculator"} &nbsp;|&nbsp; Path ${pathNum}: ${PATH_LABEL[path]||path}</div>
+    </td>
+    <td style="border:none;vertical-align:top;text-align:right">
+      <div class="report-banner-right">Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Date: ${date}</div>
+      <div class="report-banner-right" style="margin-top:2px">DG-SARIA Acoustic Calculator</div>
+    </td>
+  </tr>
+  </table>
+</div>`;
 
-  /* ── Main calculation table ──
-     Col widths: desc(27%) | W(5%) | H(5%) | L(5%) | STC(5%) | 8×(6.625%)
-  */
+  /* ── Info header block ── */
+  const hdr=`
+<div class="info-block">
+  <div class="section-label">Equipment & Project Information</div>
+  <table style="border:none;border-collapse:collapse;width:100%">
+  <tr>
+    <td style="border:none;width:14%;font-weight:bold;font-size:8.5pt;padding:1px 3px">EQUIPMENT ID:</td>
+    <td style="border:none;width:36%;font-size:8.5pt;padding:1px 3px">${g.equipmentId||"—"}</td>
+    <td style="border:none;width:14%;font-weight:bold;font-size:8.5pt;padding:1px 3px">MODEL NUMBER:</td>
+    <td style="border:none;width:36%;font-size:8.5pt;padding:1px 3px">${g.modelNumber||"—"}</td>
+  </tr>
+  <tr>
+    <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">NOISE PATH:</td>
+    <td style="border:none;font-size:8.5pt;padding:1px 3px">${PATH_LABEL[path]||path}</td>
+    <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">RATED kVA:</td>
+    <td style="border:none;font-size:8.5pt;padding:1px 3px">${g.ratedKva||"—"} kVA</td>
+  </tr>
+  <tr>
+    <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">BUILDING REF:</td>
+    <td style="border:none;font-size:8.5pt;padding:1px 3px">${g.buildingRef||"—"}</td>
+    <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">PROJECT:</td>
+    <td style="border:none;font-size:8.5pt;padding:1px 3px">${project?.name||project?.projectName||"—"}</td>
+  </tr>
+  <tr>
+    <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">RECEIVER:</td>
+    <td style="border:none;font-size:8.5pt;padding:1px 3px" colspan="3">${rec.description||"—"}</td>
+  </tr>
+  </table>
+</div>`;
+
+  /* ── SVG Charts (new) ── */
+  const swlChart = buildSWLBarChart(swlArr, lpBefore, PATH_LABEL[path]||path);
+  const geoChart = buildGeometricDiagram(form, path, PATH_LABEL[path]||path, `${path}-${pathNum}`);
+
+  /* ── Per-sheet NC / NR curve (based on selection in calculation sheet) ── */
+  const perSheetLp = { [PATH_SHORT[path]||path]: lpBefore };
+  let perSheetCurve = "";
+  if(ncNrChoice === "NC"){
+    perSheetCurve = buildNCCurveGraph(perSheetLp, reqNC);
+  } else if(ncNrChoice === "NR"){
+    perSheetCurve = buildNRCurveGraph(perSheetLp, reqNR);
+  } else {
+    // dBA — show both NC and NR curves so the engineer can read against criteria
+    perSheetCurve = buildNCCurveGraph(perSheetLp, reqNC) + buildNRCurveGraph(perSheetLp, reqNR);
+  }
+
+  /* ── Main calculation table ── */
   const colGroup=`<colgroup>
   <col style="width:27%">
   <col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5%">
@@ -587,54 +1498,32 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
 
   /* ─ HEADER ROWS ─ */
   mainRows+=`
-<tr class="gy">
-  ${th("Path "+pathNum+" | "+PATH_LABEL[path]||path,TOTAL_COLS)}
+<tr>
+  <th colspan="${TOTAL_COLS}" style="background:#1e3a5f;color:#fff;font-size:9pt;text-align:left;padding:4px 6px">
+    Path ${pathNum} &nbsp;|&nbsp; ${PATH_LABEL[path]||path}
+  </th>
 </tr>
-<tr class="gy">
+<tr>
   ${th("Description")}${th("Width\n(mm)")}${th("Height\n(mm)")}${th("Length (M)\n/ No.")}${th("STC")}
   ${BANDS.map(b=>th(b+" Hz")).join("")}
 </tr>`;
 
   if(isDuct){
-    /* ══ EXHAUST / INTAKE ORDER ══
-       1. Generator SWL
-       2. Duct IL rows (each duct: straight → elbow)
-       3. End Reflection Loss
-       4. Distance Correction (−5)
-       5. Receiver Location note
-       6. A-Weighting (only if dBA)
-       7. Room dimension info rows
-       8. Resultant Lp
-    */
-
     // 1. SWL
     mainRows+=dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`.trim(),"","","","",swlArr,"bold",false,true);
-
     // 2. Duct IL rows
-    ductRows.forEach(dr=>{
-      mainRows+=dataRow(dr.label,dr.w,dr.h,dr.l,"",dr.vals,"",dr.neg);
-    });
-
+    ductRows.forEach(dr=>{ mainRows+=dataRow(dr.label,dr.w,dr.h,dr.l,"",dr.vals,"",dr.neg); });
     // 3. ERL
     if(erlArr.some(v=>v!==0)){
-      mainRows+=dataRow(
-        `End Reflection Loss — W=${erl.width_mm||"–"} mm, H=${erl.height_mm||"–"} mm`,
-        erl.width_mm||"",erl.height_mm||"","1","",erlArr,"",true
-      );
+      mainRows+=dataRow(`End Reflection Loss — W=${erl.width_mm||"–"} mm, H=${erl.height_mm||"–"} mm`,erl.width_mm||"",erl.height_mm||"","1","",erlArr,"",true);
     }
-
     // 4. Distance Correction
     mainRows+=dataRow(distLabel,"","","","",distArr);
-
     // 5. Receiver Location note
     mainRows+=spanRow(recLocNote,"lgy");
-
     // 6. A-Weighting (only if dBA)
-    if(showAWeight){
-      mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT);
-    }
-
-    // 7. Room dimension info rows (italic note rows, not calculated)
+    if(showAWeight){ mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT); }
+    // 7. Room dimension info rows
     mainRows+=`
 <tr class="lgy">
   <td class="l it" style="font-size:8pt">Room Length</td>
@@ -650,21 +1539,11 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   <td class="c it" style="font-size:8pt">1 M (from louvre)</td>
   ${BANDS.map(()=>`<td class="lgy"></td>`).join("")}
 </tr>`;
-
     // 8. Resultant Lp
-    mainRows+=dataRow(
-      "RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator",
-      "","","","",lpBefore,"ayl",false,true
-    );
-
-    // 9. dB(A) rows — only when criterion is dBA
+    mainRows+=dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,"ayl",false,true);
+    // 9. dB(A) rows
     if(showAWeight){
-      // Per-band Lp + A-weight values
-      mainRows+=dataRow(
-        "Lp + A-Weighting per Band  [Lp(i) + A(i)]",
-        "","","","",dbaPerBandB,"lgy"
-      );
-      // Logarithmic sum total: 10·log10(Σ 10^(val/10))
+      mainRows+=dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandB,"lgy");
       mainRows+=`<tr class="ayl">
   <td class="l bold ayl" colspan="5" style="overflow:hidden">
     <b>Total dB(A) — Logarithmic Addition</b>
@@ -674,60 +1553,27 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   ${c(`<b>${dbaB.toFixed(1)} dB(A)</b>`,"bold ayl")}
 </tr>`;
     }
-
   } else {
-    /* ══ THROUGH WALL / DOOR / CEILING ORDER ══
-       1. Generator SWL
-       2. Distance Effect / Room Correction (Schultz)
-       3. STC + Transmission Loss bands
-       4. Room Volume Correction (Rockwool)
-       5. A-Weighting (only if dBA)
-       6. Receiver Location note
-       7. Resultant Lp
-    */
-
     // 1. SWL
     mainRows+=dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`.trim(),"","","","",swlArr,"bold",false,true);
-
     // 2. Distance / Room Correction
-    if(distArr.some(v=>v!==0)){
-      mainRows+=dataRow(distLabel,"","","","",distArr);
-    }
-
-    // 3. TL / Transmission Loss — STC gets its OWN dedicated cell
-    if(hasTL){
-      mainRows+=dataRow(tlLabel,"","","",stcVal,tlArr,"ayl");
-    }
-
+    if(distArr.some(v=>v!==0)){ mainRows+=dataRow(distLabel,"","","","",distArr); }
+    // 3. TL / Transmission Loss
+    if(hasTL){ mainRows+=dataRow(tlLabel,"","","",stcVal,tlArr,"ayl"); }
     // 4. RVC (Rockwool)
     if(hasRVC){
       const vol=((rw.length_m||0)*(rw.width_m||0)*(rw.height_m||0)).toFixed(1);
-      mainRows+=dataRow(
-        `Room Volume Correction  [10·log(V)−10·log(RT)−14]  V=${vol} m³`,
-        rw.width_m||"",rw.height_m||"",rw.length_m||"","",rvcArr
-      );
+      mainRows+=dataRow(`Room Volume Correction  [10·log(V)−10·log(RT)−14]  V=${vol} m³`,rw.width_m||"",rw.height_m||"",rw.length_m||"","",rvcArr);
     }
-
-    // 5. A-Weighting (only if dBA)
-    if(showAWeight){
-      mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT);
-    }
-
+    // 5. A-Weighting
+    if(showAWeight){ mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT); }
     // 6. Receiver Location note
     mainRows+=spanRow(recLocNote,"lgy");
-
     // 7. Resultant Lp
-    mainRows+=dataRow(
-      "RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator",
-      "","","","",lpBefore,"ayl",false,true
-    );
-
-    // 8. dB(A) rows — only when criterion is dBA
+    mainRows+=dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,"ayl",false,true);
+    // 8. dB(A) rows
     if(showAWeight){
-      mainRows+=dataRow(
-        "Lp + A-Weighting per Band  [Lp(i) + A(i)]",
-        "","","","",dbaPerBandB,"lgy"
-      );
+      mainRows+=dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandB,"lgy");
       mainRows+=`<tr class="ayl">
   <td class="l bold ayl" colspan="5" style="overflow:hidden">
     <b>Total dB(A) — Logarithmic Addition</b>
@@ -740,119 +1586,129 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   }
 
   const mainTable=`
-<table>${colGroup}
-<thead>
-${mainRows}
-</thead>
-</table>`;
+<div class="chart-section" style="margin-bottom:8px">
+  <div class="section-label">Acoustic Calculation — Octave Band Analysis</div>
+  <table>${colGroup}
+  <thead>${mainRows}</thead>
+  </table>
+</div>`;
 
   /* ── Combination / Summary table ── */
   const combTable=`
-<table>${colGroup}
-<thead>
-<tr>
-  ${th("Combination of Path Results — Logarithmic Addition",2)}
-  ${th("")}${th("")}${th("")}
-  ${th("Octave Band Frequency (Hz)",N_BANDS)}
-</tr>
-<tr>
-  ${th("PATH #")}${th("Description")}${th("")}${th("")}${th("")}
-  ${BANDS.map(b=>th(b)).join("")}
-</tr>
-</thead>
-<tbody>
-<tr>
-  ${c(pathNum)}${cl(PATH_LABEL[path]||path)}${c("")}${c("")}${c("")}
-  ${lpBefore.map(v=>c(v.toFixed(1))).join("")}
-</tr>
-<tr>
-  ${cl("Total Lp at Receiver Location","",2)}${c("")}${c("")}${c("")}
-  ${lpBefore.map(v=>c(v.toFixed(1))).join("")}
-</tr>
-<tr class="yl">
-  ${cl("<b>Additional dB Reduction Required</b>","bold yl",2)}${c("","yl")}${c("","yl")}${c("","yl")}
-  ${(ncNrChoice==="NC"
-    ?ncCrit.map((cv,i)=>{ const r=r1(lpBefore[i]-cv); return c(r>0?r.toFixed(1):"0","bold yl"); })
-    :ncNrChoice==="NR"
-    ?nrCrit.map((cv,i)=>{ const r=r1(lpBefore[i]-cv); return c(r>0?r.toFixed(1):"0","bold yl"); })
-    :lpBefore.map((v,i)=>{ const r=r1(v+A_WEIGHT[i]-reqDBA); return c(r>0?r.toFixed(1):"0","bold yl"); })
-  ).join("")}
-</tr>
-<tr>
-  ${cl("Required Noise Level @ 1m","",2)}${c("")}${c("")}${c("")}
-  ${Array(N_BANDS-1).fill(c("")).join("")}${c(`<b>${reqLabel}</b>`,"bold")}
-</tr>
-<tr>
-  ${cl("<b>Calculated Noise Level at Receiver (1m) — WITHOUT Sound Attenuator</b>","bold rd",2)}
-  ${c("","rd")}${c("","rd")}${c("","rd")}
-  ${Array(N_BANDS-1).fill(c("","rd")).join("")}
-  ${c(`<b>${finalLabel}</b>`,"bold rd")}
-</tr>
-</tbody>
-</table>`;
+<div class="chart-section" style="margin-bottom:8px">
+  <div class="section-label">Summary — Combination of Path Results</div>
+  <table>${colGroup}
+  <thead>
+  <tr>
+    ${th("Combination of Path Results — Logarithmic Addition",2)}
+    ${th("")}${th("")}${th("")}
+    ${th("Octave Band Frequency (Hz)",N_BANDS)}
+  </tr>
+  <tr>
+    ${th("PATH #")}${th("Description")}${th("")}${th("")}${th("")}
+    ${BANDS.map(b=>th(b)).join("")}
+  </tr>
+  </thead>
+  <tbody>
+  <tr>
+    ${c(pathNum)}${cl(PATH_LABEL[path]||path)}${c("")}${c("")}${c("")}
+    ${lpBefore.map(v=>c(v.toFixed(1))).join("")}
+  </tr>
+  <tr>
+    ${cl("Total Lp at Receiver Location","",2)}${c("")}${c("")}${c("")}
+    ${lpBefore.map(v=>c(v.toFixed(1))).join("")}
+  </tr>
+  <tr class="yl">
+    ${cl("<b>Additional dB Reduction Required</b>","bold yl",2)}${c("","yl")}${c("","yl")}${c("","yl")}
+    ${(ncNrChoice==="NC"
+      ?ncCrit.map((cv,i)=>{ const r=r1(lpBefore[i]-cv); return c(r>0?r.toFixed(1):"0","bold yl"); })
+      :ncNrChoice==="NR"
+      ?nrCrit.map((cv,i)=>{ const r=r1(lpBefore[i]-cv); return c(r>0?r.toFixed(1):"0","bold yl"); })
+      :lpBefore.map((v,i)=>{ const r=r1(v+A_WEIGHT[i]-reqDBA); return c(r>0?r.toFixed(1):"0","bold yl"); })
+    ).join("")}
+  </tr>
+  <tr>
+    ${cl("Required Noise Level @ 1m","",2)}${c("")}${c("")}${c("")}
+    ${Array(N_BANDS-1).fill(c("")).join("")}${c(`<b>${reqLabel}</b>`,"bold")}
+  </tr>
+  <tr>
+    ${cl("<b>Calculated Noise Level at Receiver (1m) — WITHOUT Sound Attenuator</b>","bold rd",2)}
+    ${c("","rd")}${c("","rd")}${c("","rd")}
+    ${Array(N_BANDS-1).fill(c("","rd")).join("")}
+    ${c(`<b>${finalLabel}</b>`,"bold rd")}
+  </tr>
+  </tbody>
+  </table>
+</div>`;
 
   /* ── Attenuator table ── */
   const attTable=hasAtt?`
-<table>${colGroup}
-<thead>
-<tr>
-  ${th("Additional Measure Required:",2)}${th("")}${th("")}${th("")}
-  ${th("Sound Attenuator — Insertion Loss",N_BANDS)}
-</tr>
-<tr>
-  ${th("Attenuator Details")}${th("Selection")}${th("")}${th("")}${th("Model")}
-  ${BANDS.map(b=>th(b+" Hz")).join("")}
-</tr>
-</thead>
-<tbody>
-<tr>
-  <td class="l" rowspan="3" style="font-size:8pt;line-height:1.4">
-    <b>Sound Attenuator</b><br/>
-    Model: <b>${att.model||"—"}</b><br/>
-    W: ${att.width_mm||"–"} mm × H: ${att.height_mm||"–"} mm<br/>
-    Length: ${att.length_mm||"–"} mm<br/>
-    Pressure Drop: ${att.pressureDrop_pa||"–"} Pa
-  </td>
-  <td class="l" rowspan="3" style="font-size:8pt">Sound Attenuator Selection</td>
-  ${c("")}${c("")}${c(`<b>${att.model||"—"}</b>`,"bold gy")}
-  ${attILArr.map(v=>c(v?`-${v.toFixed(1)}`:"0","bold gy")).join("")}
-</tr>
-<tr>${c("")}${c("")}${c("")}${Array(N_BANDS).fill(c("")).join("")}</tr>
-<tr>
-  ${c("")}${c("")}
-  ${cl("Total Lp at Receiver Location (with attenuator)","",1)}
-  ${lpAfter.map(v=>c(v.toFixed(1))).join("")}
-</tr>
-<tr>
-  ${cl("<b>Calculated Noise Level at Receiver (1m) — WITH Sound Attenuator</b>","bold gn",2)}
-  ${c("","gn")}${c("","gn")}${c("","gn")}
-  ${Array(N_BANDS-1).fill(c("","gn")).join("")}
-  ${c(`<b>${finalLabelA}</b>`,"bold gn")}
-</tr>
-${showAWeight?`
-<tr>
-  ${cl("Lp + A-Weighting per Band (with attenuator)  [Lp(i) + A(i)]","lgy",5)}
-  ${dbaPerBandA.map(v=>c(v.toFixed(1),"lgy")).join("")}
-</tr>
-<tr class="gn">
-  <td class="l bold gn" colspan="5" style="overflow:hidden">
-    <b>Total dB(A) WITH Attenuator — Logarithmic Addition</b>
-    <span style="font-size:7.5pt;font-weight:normal;margin-left:6px">[10·log₁₀(Σ 10^((Lp+A)/10))]</span>
-  </td>
-  ${Array(N_BANDS-1).fill(c("","gn")).join("")}
-  ${c(`<b>${dbaA.toFixed(1)} dB(A)</b>`,"bold gn")}
-</tr>`:""}
-</tbody>
-</table>`:"";
+<div class="chart-section" style="margin-bottom:8px">
+  <div class="section-label">Additional Measure — Sound Attenuator</div>
+  <table>${colGroup}
+  <thead>
+  <tr>
+    ${th("Additional Measure Required:",2)}${th("")}${th("")}${th("")}
+    ${th("Sound Attenuator — Insertion Loss",N_BANDS)}
+  </tr>
+  <tr>
+    ${th("Attenuator Details")}${th("Selection")}${th("")}${th("")}${th("Model")}
+    ${BANDS.map(b=>th(b+" Hz")).join("")}
+  </tr>
+  </thead>
+  <tbody>
+  <tr>
+    <td class="l" rowspan="3" style="font-size:8pt;line-height:1.4">
+      <b>Sound Attenuator</b><br/>
+      Model: <b>${att.model||"—"}</b><br/>
+      W: ${att.width_mm||"–"} mm × H: ${att.height_mm||"–"} mm<br/>
+      Length: ${att.length_mm||"–"} mm<br/>
+      Pressure Drop: ${att.pressureDrop_pa||"–"} Pa
+    </td>
+    <td class="l" rowspan="3" style="font-size:8pt">Sound Attenuator Selection</td>
+    ${c("")}${c("")}${c(`<b>${att.model||"—"}</b>`,"bold gy")}
+    ${attILArr.map(v=>c(v?`-${v.toFixed(1)}`:"0","bold gy")).join("")}
+  </tr>
+  <tr>${c("")}${c("")}${c("")}${Array(N_BANDS).fill(c("")).join("")}</tr>
+  <tr>
+    ${c("")}${c("")}
+    ${cl("Total Lp at Receiver Location (with attenuator)","",1)}
+    ${lpAfter.map(v=>c(v.toFixed(1))).join("")}
+  </tr>
+  <tr>
+    ${cl("<b>Calculated Noise Level at Receiver (1m) — WITH Sound Attenuator</b>","bold gn",2)}
+    ${c("","gn")}${c("","gn")}${c("","gn")}
+    ${Array(N_BANDS-1).fill(c("","gn")).join("")}
+    ${c(`<b>${finalLabelA}</b>`,"bold gn")}
+  </tr>
+  ${showAWeight?`
+  <tr>
+    ${cl("Lp + A-Weighting per Band (with attenuator)  [Lp(i) + A(i)]","lgy",5)}
+    ${dbaPerBandA.map(v=>c(v.toFixed(1),"lgy")).join("")}
+  </tr>
+  <tr class="gn">
+    <td class="l bold gn" colspan="5" style="overflow:hidden">
+      <b>Total dB(A) WITH Attenuator — Logarithmic Addition</b>
+      <span style="font-size:7.5pt;font-weight:normal;margin-left:6px">[10·log₁₀(Σ 10^((Lp+A)/10))]</span>
+    </td>
+    ${Array(N_BANDS-1).fill(c("","gn")).join("")}
+    ${c(`<b>${dbaA.toFixed(1)} dB(A)</b>`,"bold gn")}
+  </tr>`:""}
+  </tbody>
+  </table>
+</div>`:"";
 
   return `${pg}
 <div class="page">
+${banner}
 ${hdr}
-<p style="font-size:8.5pt;margin-bottom:4px;font-style:italic">The sound power levels for the equipment unit — Path ${pathNum}: ${PATH_LABEL[path]||path}</p>
+${swlChart}
 ${mainTable}
 ${combTable}
 ${attTable}
-<p style="font-size:7.5pt;color:#888;margin-top:4px;text-align:right">Date: ${date} &nbsp;|&nbsp; Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Generated by DG-SARIA Acoustic Calculator</p>
+${geoChart}
+${perSheetCurve}
+<div class="footer-line">Date: ${date} &nbsp;|&nbsp; Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Generated by DG-SARIA Acoustic Calculator</div>
 </div>`;
 }
 
@@ -864,11 +1720,53 @@ export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentT
   const ORDER=["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
   const active=ORDER.filter(p=>allForms[p]&&!(eqType==="Pump"&&DUCT_PATHS.includes(p)));
   const sheets=active.map((p,i)=>buildSinglePathHTML(allForms[p],allLiveLp[p]||{},project,i+1)).join("\n");
+
+  /* Collect all Lp arrays for NC/NR graphs at end of report */
+  const allPathLp={};
+  active.forEach(p=>{
+    const liveLp=allLiveLp[p]||{};
+    const form=allForms[p];
+    const att=form?.attenuator||{};
+    const attILArr=BAND_KEYS.map(k=>Number(att.il?.[k])||0);
+    const hasAtt=attILArr.some(v=>v>0);
+    allPathLp[p]=BAND_KEYS.map((k,i)=>(Number(liveLp[k])||0)+(hasAtt?attILArr[i]:0));
+  });
+
+  const ncGraph = buildNCCurveGraph(allPathLp);
+  const nrGraph = buildNRCurveGraph(allPathLp);
+
+  const date = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+
+  const curvePage=`
+<div class="pg"></div>
+<div class="page">
+  <div class="report-banner">
+    <table style="border:none;border-collapse:collapse;width:100%;background:transparent">
+    <tr>
+      <td style="border:none;vertical-align:top;width:70%">
+        <div class="report-banner-title">ACOUSTIC CRITERIA — NC &amp; NR CURVE ANALYSIS</div>
+        <div class="report-banner-sub">${project?.name||project?.projectName||"DG-SARIA Acoustic Calculator"} &nbsp;|&nbsp; All Paths Summary</div>
+      </td>
+      <td style="border:none;vertical-align:top;text-align:right">
+        <div class="report-banner-right">Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Date: ${date}</div>
+      </td>
+    </tr>
+    </table>
+  </div>
+  <p style="font-size:8pt;margin:0 0 8px;color:#555;font-style:italic">
+    The following NC and NR curve graphs plot all calculated sound pressure levels (Lp) for each active noise path against the standard criteria curves.
+    The calculated Lp should fall at or below the required criterion level.
+  </p>
+  ${ncGraph}
+  ${nrGraph}
+  <div class="footer-line">Date: ${date} &nbsp;|&nbsp; Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Generated by DG-SARIA Acoustic Calculator</div>
+</div>`;
+
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
-<title>DG Acoustic Calculation Report</title>
+<title>DG Acoustic Calculation Report — ${project?.name||project?.projectName||""}</title>
 <style>${CSS}</style>
-</head><body>${sheets}</body></html>`;
+</head><body>${sheets}${curvePage}</body></html>`;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -911,8 +1809,6 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
   }
   function sp(){ return new Paragraph({text:"",spacing:{before:60,after:0}}); }
 
-  /* col widths in dxa for A4 portrait (usable ~11200 dxa):
-     desc(3200) | W(500) | H(500) | L(500) | STC(500) | 8×(762) = 3200+500*4+762*8=3200+2000+6096=11296 */
   const COL=[3200,500,500,500,500,...BANDS.map(()=>762)];
 
   function mkCell(content,opts={}){
@@ -936,7 +1832,6 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
   }
   function mkRow(cells){ return new TableRow({children:cells}); }
 
-  /* data row: desc | W | H | L | STC | 8 bands (13 cells) */
   function dataRow(label,wv,hv,lv,stc,arr,shade2=null,neg=false,bold=false){
     return mkRow([
       mkCell([para([run(label,{bold,size:14})],{align:AlignmentType.LEFT})],{shade:shade2||WHT}),
@@ -1049,7 +1944,6 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     );
 
     const tblRows=[];
-    // Header rows
     tblRows.push(mkRow([hCell(`Path ${pathNum} | ${PATH_LABEL[path]||path}`,GY,TOTAL_COLS)]));
     tblRows.push(mkRow([
       hCell("Description"),hCell("Width\n(mm)"),hCell("Height\n(mm)"),hCell("Length\n/ No."),hCell("STC"),
@@ -1057,19 +1951,12 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     ]));
 
     if(isDuct){
-      // 1. SWL
       tblRows.push(dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`,"","","","",swlArr,GY,false,true));
-      // 2. Ducts
       ductRows.forEach(dr=>tblRows.push(dataRow(dr.label,dr.w,dr.h,dr.l,"",dr.vals,null,dr.neg)));
-      // 3. ERL
       if(erlArr.some(v=>v!==0)) tblRows.push(dataRow(`End Reflection Loss W=${erl.width_mm||"–"}mm H=${erl.height_mm||"–"}mm`,erl.width_mm||"",erl.height_mm||"","1","",erlArr,null,true));
-      // 4. Distance Correction
       tblRows.push(dataRow(distLabel,"","","","",distArr));
-      // 5. Receiver Location note
       tblRows.push(fullSpan(`Receiver Location: 1 m from ${path==="exhaust"?"Exhaust":"Intake"} air louvre (Acoustic Louvre) — acoustically critical receiver location`,LGY));
-      // 6. A-Weighting
       if(showAWeight) tblRows.push(dataRow("A-Weighting Correction","","","","",A_WEIGHT));
-      // 7. Room dims
       tblRows.push(mkRow([
         mkCell([para([run("Room Length",{size:14,italic:true})],{align:AlignmentType.LEFT})],{shade:LGY}),
         mkCell(`${rm.length_m||"–"} M`,{shade:LGY,size:13}),
@@ -1084,9 +1971,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
         mkCell("1 M (from louvre)",{shade:LGY,size:13}),
         ...Array(N_BANDS).fill(null).map(()=>mkCell("",{shade:LGY})),
       ]));
-      // 8. Resultant
       tblRows.push(dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,AYL,false,true));
-      // 9. dB(A) logarithmic rows (only when dBA criterion)
       if(showAWeight){
         tblRows.push(dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandBW,LGY));
         tblRows.push(mkRow([
@@ -1096,21 +1981,13 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
         ]));
       }
     } else {
-      // 1. SWL
       tblRows.push(dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`,"","","","",swlArr,GY,false,true));
-      // 2. Distance/Room Correction
       if(distArr.some(v=>v!==0)) tblRows.push(dataRow(distLabel,"","","","",distArr));
-      // 3. TL (STC in own cell)
       if(hasTL) tblRows.push(dataRow(tlLabel,"","","",stcVal,tlArr,AYL));
-      // 4. RVC
       if(hasRVC){ const vol=((rw.length_m||0)*(rw.width_m||0)*(rw.height_m||0)).toFixed(1); tblRows.push(dataRow(`Room Volume Correction V=${vol} m³`,rw.width_m||"",rw.height_m||"",rw.length_m||"","",rvcArr)); }
-      // 5. A-Weighting
       if(showAWeight) tblRows.push(dataRow("A-Weighting Correction","","","","",A_WEIGHT));
-      // 6. Receiver Location note
       tblRows.push(fullSpan(`Receiver Location: ${de.distance_m||rm.distance_m||"–"} m from DG room ${path.includes("wall")?"wall":path.includes("door")?"door":"ceiling"} — acoustically critical receiver location`,LGY));
-      // 7. Resultant
       tblRows.push(dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,AYL,false,true));
-      // 8. dB(A) logarithmic rows (only when dBA criterion)
       if(showAWeight){
         tblRows.push(dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandBW,LGY));
         tblRows.push(mkRow([
@@ -1192,7 +2069,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     sections:[{
       properties:{
         page:{
-          size:{width:12240,height:15840}, // A4 portrait in dxa (8.5" × 11" ≈ A4)
+          size:{width:12240,height:15840},
           margin:{top:720,right:600,bottom:720,left:600},
         },
       },

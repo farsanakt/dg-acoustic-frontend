@@ -229,14 +229,16 @@ function EquipmentRow({ item, index, onChange, onRemove, canRemove }) {
 
 /* ─── Module data ────────────────────────────────────────── */
 const MODULES = [
-  { value: "module_1", label: "Module 1", desc: "DG / Pump",   color: "#0E9F8E", bg: "#E3F8F5" },
-  { value: "module_2", label: "Module 2", desc: "FCU / Fan",   color: "#6366F1", bg: "#EEF2FF" },
-  { value: "module_3", label: "Module 3", desc: "Coming soon", color: "#F59E0B", bg: "#FFFBEB", disabled: true },
-  { value: "module_4", label: "Module 4", desc: "Coming soon", color: "#94A3B8", bg: "#F8FAFC", disabled: true },
+  { value: "module_1", label: "Module 1", desc: "DG / Pump",         color: "#0E9F8E", bg: "#E3F8F5" },
+  { value: "module_2", label: "Module 2", desc: "FCU / Fan / FAHU",  color: "#6366F1", bg: "#EEF2FF" },
+  { value: "module_3", label: "Module 3", desc: "Coming soon",       color: "#F59E0B", bg: "#FFFBEB", disabled: true },
+  { value: "module_4", label: "Module 4", desc: "Coming soon",       color: "#94A3B8", bg: "#F8FAFC", disabled: true },
 ];
+
 const MODULE2_SUBTYPES = [
-  { value: "fcu", label: "FCU (Fan Coil Unit)" },
-  { value: "fan", label: "Fan" },
+  { value: "fcu",  label: "FCU (Fan Coil Unit)" },
+  { value: "fan",  label: "Fan" },
+  { value: "fahu", label: "FAHU (Fresh Air Handling Unit)" },
 ];
 
 /* ─── Default form values ────────────────────────────────── */
@@ -314,10 +316,9 @@ export default function ProjectModal({ open, onClose, onSaved, project }) {
     if (!form.clientName.trim()) e.clientName = "Client name is required";
     if (!form.module)            e.module     = "Please select a module";
     if (form.module === "module_2" && !form.module2SubType)
-      e.module2SubType = "Please select FCU or Fan";
+      e.module2SubType = "Please select FCU, Fan, or FAHU";
     setErrors(e);
     if (Object.keys(e).length) {
-      // jump to the tab that has the first error
       if (e.name || e.clientName) setTab("project");
       else if (e.module || e.module2SubType) setTab("module");
     }
@@ -350,6 +351,9 @@ export default function ProjectModal({ open, onClose, onSaved, project }) {
 
   /* Active module meta for accent colour */
   const activeMod = MODULES.find(m => m.value === form.module) || MODULES[0];
+
+  /* Label for selected subtype */
+  const subtypeLabel = MODULE2_SUBTYPES.find(s => s.value === form.module2SubType)?.label || "";
 
   if (!open) return null;
 
@@ -428,7 +432,7 @@ export default function ProjectModal({ open, onClose, onSaved, project }) {
                   </button>
                 </div>
 
-                {/* ── Tab bar — now 4 tabs ── */}
+                {/* ── Tab bar ── */}
                 <div style={{ display: "flex", borderBottom: "1px solid #E2E8F0", gap: 2 }}>
                   <Tab active={tab==="project"}   onClick={() => setTab("project")}
                     icon={FileText}  label="Project Info" />
@@ -700,20 +704,21 @@ export default function ProjectModal({ open, onClose, onSaved, project }) {
                               Module 2 — Equipment Type
                               <span style={{ color: "#EF4444" }}> *</span>
                             </label>
-                            <div style={{ display: "flex", gap: 10 }}>
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                               {MODULE2_SUBTYPES.map(st => (
                                 <button
                                   key={st.value}
                                   type="button"
                                   onClick={() => setVal("module2SubType", st.value)}
                                   style={{
-                                    flex: 1, padding: "10px 14px", borderRadius: 9,
+                                    flex: 1, minWidth: 120, padding: "10px 14px", borderRadius: 9,
                                     border: `2px solid ${form.module2SubType === st.value ? "#6366F1" : "#DDD6FE"}`,
                                     background: form.module2SubType === st.value ? "#6366F1" : "#fff",
                                     color: form.module2SubType === st.value ? "#fff" : "#6366F1",
-                                    fontSize: 13.5, fontWeight: 700,
+                                    fontSize: 13, fontWeight: 700,
                                     cursor: "pointer", transition: "all .18s",
                                     fontFamily: "Inter, sans-serif",
+                                    textAlign: "center",
                                   }}
                                 >
                                   {st.label}
@@ -740,8 +745,7 @@ export default function ProjectModal({ open, onClose, onSaved, project }) {
                         <p style={{ fontSize: 12.5, color: activeMod.color,
                           fontFamily: "Inter, sans-serif", lineHeight: 1.5, margin: 0, fontWeight: 600 }}>
                           {activeMod.label} — {activeMod.desc}
-                          {form.module === "module_2" && form.module2SubType &&
-                            ` · ${form.module2SubType === "fcu" ? "FCU (Fan Coil Unit)" : "Fan"}`}
+                          {form.module === "module_2" && subtypeLabel && ` · ${subtypeLabel}`}
                         </p>
                       </div>
                     )}
@@ -757,7 +761,7 @@ export default function ProjectModal({ open, onClose, onSaved, project }) {
                 justifyContent: "space-between",
                 flexShrink: 0, background: "#fff",
               }}>
-                {/* Tab progress dots — now 4 */}
+                {/* Tab progress dots */}
                 <div style={{ display: "flex", gap: 6 }}>
                   {["project","report","equipment","module"].map((t) => (
                     <div key={t} onClick={() => setTab(t)} style={{

@@ -22,11 +22,11 @@ const STATUS_MAP = {
 
 /* ── Module filter chips ── */
 const MODULE_FILTERS = [
-  { key:"all",      label:"All Modules",  color:"#64748B", bg:"#F1F5F9" },
-  { key:"module_1", label:"Module 1 — DG/Pump", color:"#0E9F8E", bg:"#E3F8F5" },
-  { key:"module_2", label:"Module 2 — FCU/Fan",  color:"#6366F1", bg:"#EEF2FF" },
-  { key:"module_3", label:"Module 3",            color:"#F59E0B", bg:"#FFFBEB" },
-  { key:"module_4", label:"Module 4",            color:"#94A3B8", bg:"#F8FAFC" },
+  { key:"all",      label:"All Modules",           color:"#64748B", bg:"#F1F5F9" },
+  { key:"module_1", label:"Module 1 — DG/Pump",    color:"#0E9F8E", bg:"#E3F8F5" },
+  { key:"module_2", label:"Module 2 — FCU/Fan/FAHU", color:"#6366F1", bg:"#EEF2FF" },
+  { key:"module_3", label:"Module 3",               color:"#F59E0B", bg:"#FFFBEB" },
+  { key:"module_4", label:"Module 4",               color:"#94A3B8", bg:"#F8FAFC" },
 ];
 
 const EmptyState = ({ statusFilter, moduleFilter, onNew }) => (
