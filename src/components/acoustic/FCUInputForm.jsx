@@ -10,7 +10,7 @@ const A_WEIGHT_DISPLAY = [26.2,16.1,8.6,3.2,0,-1.2,-1.0,1.1];
 const ENV_CF           = [-4,-2,-1,0,0,0,0,0];
 
 const LINED_DEFAULT = {
-  A: [0.04, 0.08, 0.14, 0.22, 0.32, 0.40, 0.53, 0.53],
+  A: [0.04, 0.04, 0.19, 0.35, 0.56, 0.69, 0.72, 0.72],  // ASHRAE 2015 HVAC Applications Table 48-14
   B: [1.959, 1.41, 0.824, 0.5, 0.695, 0.802, 0.451, 0.219],
   C: [0.917, 0.941, 1.079, 1.087, 0, 0, 0, 0],
 };
@@ -69,17 +69,19 @@ const ERL_TABLE={
   "NC-40":[64.0,56.0,50.0,45.0,41.0,39.0,38.0,37.0],
 };
 function getERL(ncRating){ return ERL_TABLE[ncRating]||ERL_TABLE["NC-18"]; }
-// ERL Case 2 (NC Sheet Method): IL per band = SWL_band - NC_criterion_band (logarithmic subtraction perspective)
-// The grill end reflection needed so that radiated sound equals the NC criterion per band
-function calcERLNC(swlArr, ncRating){
-  const nc=ERL_TABLE[ncRating]||ERL_TABLE["NC-18"];
-  return swlArr.map((swl,i)=>r2(nc[i]-swl)); // positive = NC limit is above SWL (no attenuation needed), negative = attenuation needed
+// ERL Case 2 (NC Sheet Method):
+// Returns the NC criterion Lp values directly.
+// These are log-combined with the path Lp total:
+//   Final_Lp = 10*log10(10^(PathLp/10) + 10^(NC_criterion/10))
+// This matches the Excel "End Reflection Factor" row exactly.
+function calcERLNC(ncRating){
+  return ERL_TABLE[ncRating]||ERL_TABLE["NC-18"];
 }
 
-// ERL Case 1 (DG Method): End Reflection Loss from duct opening dimensions
-// Formula: ERL = 10·log10[1 + (a1·c0 / (π·f·D))²] × −1
-// D = sqrt(4·Area/π) in ft  (effective diameter)
-// a1 = 0.7, c0 = 1125.33 ft/s
+// ERL Case 1 (DG Method): acoustic end-reflection loss from duct opening dimensions
+// Formula: ERL = 10·log10[1 + (a1·c0 / (π·f·D))²] × −1   (negative dB)
+// Applied as linear addition to path total (same as other IL terms).
+// D = sqrt(4·Area/π) in ft, a1 = 0.7, c0 = 1125.33 ft/s
 function calcERLAcoustic(w_mm, h_mm){
   const W_ft=(w_mm||0)/304.8, H_ft=(h_mm||0)/304.8;
   if(!W_ft||!H_ft) return ZERO8();
@@ -91,6 +93,19 @@ function calcERLAcoustic(w_mm, h_mm){
     const term=(a1*c0)/(Math.PI*f*D_ft);
     return r2(10*Math.log10(1+term*term)*-1);
   });
+}
+// Apply ERL to a path:
+// Case 1 (acoustic): linear addition (erl values are negative dB)
+// Case 2 (NC):       log-combine path Lp with NC criterion Lp array
+function applyERL(preTotalLpArr, erlOn, erlCase, erlW, erlH, erlNC){
+  if(!erlOn) return preTotalLpArr;
+  if(erlCase==="case1"){
+    const erl=calcERLAcoustic(erlW,erlH);
+    return preTotalLpArr.map((v,i)=>r1(v+erl[i]));
+  }
+  // case2: logSum(pathLp, NC_criterion)
+  const nc=calcERLNC(erlNC);
+  return preTotalLpArr.map((v,i)=>r1(10*Math.log10(Math.pow(10,v/10)+Math.pow(10,nc[i]/10))));
 }
 
 function getElbowRowIdx(width_mm){
@@ -405,7 +420,8 @@ function defaultReturnDuct(idx=0){
 
 function defaultForm(){
   return {
-    calcMode:"sameRoom",   // "sameRoom" | "diffRoom" | "radiated"
+    calcMode:"sameRoom",   // "sameRoom" | "diffRoom"
+    diffRoomSheet:"ductChain", // "ductChain" | "radiated" — sub-mode inside diffRoom
     requiredNC:40,
     noiseDataType:"swlA",  // "swlA" | "swl" | "splA" | "spl"
     splMeasDist:1,         // measurement distance r in metres (for SPL types)
@@ -498,38 +514,37 @@ export default function FCUInputForm({project}){
 
   const isSameRoom = form.calcMode==="sameRoom";
   const isDiffRoom = form.calcMode==="diffRoom";
-  const isRadiated = form.calcMode==="radiated";
 
   // ── PATH 1 ── (supply duct, used in sameRoom + diffRoom)
   const p1_ductResults = calcDuctChain(form.p1_ducts||[]);
   const p1_allDuctIL   = BANDS.map((_,i)=>p1_ductResults.reduce((s,r)=>s+r.totalIL[i],0));
   const p1_flexIL      = form.p1_flexOn?calcFlexIL(form.p1_flexW,form.p1_flexLen):ZERO8();
   const p1_roomEff     = getRoomEff(form.p1_roomMode,form.p1_roomLen,form.p1_roomWid,form.p1_roomHei,form.p1_roomDist,form.p1_distDist,form.p1_distQ);
-  const p1_erl         = form.p1_erlOn?(form.p1_erlCase==="case1"?calcERLAcoustic(form.p1_erlW,form.p1_erlH):calcERLNC(SWL_A_arr,form.p1_erlNC)):ZERO8();
   const p1_preTotalLp  = SWL.map((_,i)=>r1(SWL[i]+ENV_CF[i]+p1_allDuctIL[i]+p1_flexIL[i]+p1_roomEff[i]));
-  const p1_totalLp     = p1_preTotalLp.map((v,i)=>r1(v+p1_erl[i]));
+  const p1_totalLp     = applyERL(p1_preTotalLp,form.p1_erlOn,form.p1_erlCase,form.p1_erlW,form.p1_erlH,form.p1_erlNC);
+  const p1_erl         = p1_totalLp.map((v,i)=>r1(v-p1_preTotalLp[i])); // for display only
   const p1_final       = p1_totalLp;
 
-  // ── PATH 2 — sameRoom (full return duct chain, SWL_A) ──
+  // ── PATH 2 — sameRoom (full return duct chain, SWL non-A weighted, same as P1) ──
   const p2_ductResults = calcDuctChain(form.p2_ducts||[]);
   const p2_allDuctIL   = BANDS.map((_,i)=>p2_ductResults.reduce((s,r)=>s+r.totalIL[i],0));
   const p2_flexIL      = form.p2_flexOn?calcFlexIL(form.p2_flexW,form.p2_flexLen):ZERO8();
   const p2_grillDistEff = form.p2_grillDistOn?getRoomEff(form.p2_grillDistMode,"","","","",form.p2_grillDistDist,form.p2_grillDistQ):ZERO8();
   const p2_roomEff     = getRoomEff(form.p2_roomMode,form.p2_roomLen,form.p2_roomWid,form.p2_roomHei,form.p2_roomDist,form.p2_distDist,form.p2_distQ);
-  const p2_erl         = form.p2_erlOn?(form.p2_erlCase==="case1"?calcERLAcoustic(form.p2_erlW,form.p2_erlH):calcERLNC(SWL_A_arr,form.p2_erlNC)):ZERO8();
-  const p2_preTotalLp  = SWL_A_arr.map((_,i)=>r1(SWL_A_arr[i]+ENV_CF[i]+p2_allDuctIL[i]+p2_flexIL[i]+p2_grillDistEff[i]+p2_roomEff[i]));
-  const p2_totalLp     = p2_preTotalLp.map((v,i)=>r1(v+p2_erl[i]));
+  const p2_preTotalLp  = SWL.map((_,i)=>r1(SWL[i]+ENV_CF[i]+p2_allDuctIL[i]+p2_flexIL[i]+p2_grillDistEff[i]+p2_roomEff[i]));
+  const p2_totalLp     = applyERL(p2_preTotalLp,form.p2_erlOn,form.p2_erlCase,form.p2_erlW,form.p2_erlH,form.p2_erlNC);
+  const p2_erl         = p2_totalLp.map((v,i)=>r1(v-p2_preTotalLp[i])); // for display only
   const p2_final       = p2_totalLp;
 
-  // ── PATH 2 — diffRoom (full return duct chain, SWL_A) ──
+  // ── PATH 2 — diffRoom (full return duct chain, SWL non-A weighted, same as P1) ──
   const p2dr_ductResults = calcDuctChain(form.p2dr_ducts||[]);
   const p2dr_allDuctIL   = BANDS.map((_,i)=>p2dr_ductResults.reduce((s,r)=>s+r.totalIL[i],0));
   const p2dr_flexIL      = form.p2dr_flexOn?calcFlexIL(form.p2dr_flexW,form.p2dr_flexLen):ZERO8();
   const p2dr_grillDistEff = form.p2dr_grillDistOn?getRoomEff(form.p2dr_grillDistMode,"","","","",form.p2dr_grillDistDist,form.p2dr_grillDistQ):ZERO8();
   const p2dr_roomEff     = getRoomEff(form.p2dr_roomMode,form.p2dr_roomLen,form.p2dr_roomWid,form.p2dr_roomHei,form.p2dr_roomDist,form.p2dr_distDist,form.p2dr_distQ);
-  const p2dr_erl         = form.p2dr_erlOn?(form.p2dr_erlCase==="case1"?calcERLAcoustic(form.p2dr_erlW,form.p2dr_erlH):calcERLNC(SWL_A_arr,form.p2dr_erlNC)):ZERO8();
-  const p2dr_preTotalLp  = SWL_A_arr.map((_,i)=>r1(SWL_A_arr[i]+ENV_CF[i]+p2dr_allDuctIL[i]+p2dr_flexIL[i]+p2dr_grillDistEff[i]+p2dr_roomEff[i]));
-  const p2dr_totalLp     = p2dr_preTotalLp.map((v,i)=>r1(v+p2dr_erl[i]));
+  const p2dr_preTotalLp  = SWL.map((_,i)=>r1(SWL[i]+ENV_CF[i]+p2dr_allDuctIL[i]+p2dr_flexIL[i]+p2dr_grillDistEff[i]+p2dr_roomEff[i]));
+  const p2dr_totalLp     = applyERL(p2dr_preTotalLp,form.p2dr_erlOn,form.p2dr_erlCase,form.p2dr_erlW,form.p2dr_erlH,form.p2dr_erlNC);
+  const p2dr_erl         = p2dr_totalLp.map((v,i)=>r1(v-p2dr_preTotalLp[i])); // for display only
   const p2dr_final       = p2dr_totalLp;
 
   // ── PATH 3 — Radiated ──
@@ -538,18 +553,14 @@ export default function FCUInputForm({project}){
   const p3_totalLp = SWL.map((_,i)=>r1(SWL[i]+p3_ceilTL[i]+p3_roomEff[i]));
 
   // ── ACTIVE PATH FINALS per mode ──
-  const p2_active_final = isDiffRoom ? p2dr_final : p2_final;
-  const activePaths=[
-    ...((!isRadiated&&form.p1_on)?[p1_final]:[]),
-    ...((!isRadiated&&form.p2_on)?[p2_active_final]:[]),
-    ...((!isSameRoom||form.p3_on)?isRadiated?[p3_totalLp]:(form.p3_on?[p3_totalLp]:[]):[]),
-  ];
-  // For sameRoom: P1+P2+optional P3; for diffRoom: P1+P2dr only; for radiated: P3 only
+  const isDiffRadiated = isDiffRoom && form.diffRoomSheet==="radiated";
+  const isDiffDuct     = isDiffRoom && form.diffRoomSheet==="ductChain";
+  // sameRoom: P1+P2+optional P3; diffRoom ductChain: P1+P2dr; diffRoom radiated: P3 only
   const activePaths2 = isSameRoom
     ? [...(form.p1_on?[p1_final]:[]),...(form.p2_on?[p2_final]:[]),...(form.p3_on?[p3_totalLp]:[]) ]
-    : isDiffRoom
-    ? [...(form.p1_on?[p1_final]:[]),...(form.p2_on?[p2dr_final]:[])]
-    : [p3_totalLp];
+    : isDiffRadiated
+    ? [p3_totalLp]
+    : [...(form.p1_on?[p1_final]:[]),...(form.p2_on?[p2dr_final]:[])];
 
   const combined    = activePaths2.length?logSum(activePaths2):null;
   const calcNC      = combined?calcNCRating(combined):null;
@@ -756,7 +767,7 @@ export default function FCUInputForm({project}){
             {form.p1_erlCase==="case2"&&<div style={{display:"grid",gridTemplateColumns:"1fr",gap:10,marginBottom:10}}>
               <SelectInput label="NC Rating" value={form.p1_erlNC} onChange={v=>set("p1_erlNC",v)} options={Object.keys(ERL_TABLE).map(k=>({value:k,label:k}))}/>
             </div>}
-            <ILTable rows={[{label:form.p1_erlCase==="case1"?`ERL Case 1 (DG) — ${form.p1_erlW}×${form.p1_erlH}mm (dB)`:`End Reflection Factor — ${form.p1_erlNC} (dB)`,values:p1_erl,color:c}]}/>
+            <ILTable rows={[{label:form.p1_erlCase==="case1"?`ERL Case 1 (DG) — ${form.p1_erlW}×${form.p1_erlH}mm (dB)`:`End Reflection Factor — ${form.p1_erlNC} criterion (dB)`,values:form.p1_erlCase==="case1"?calcERLAcoustic(form.p1_erlW,form.p1_erlH):calcERLNC(form.p1_erlNC),color:c}]}/>
           </>}
         </Section>
         <Section icon={Layers} title="Space / Room Effect @ Receiver (POINT SOURCE)" color={c}>
@@ -776,7 +787,6 @@ export default function FCUInputForm({project}){
         {[
           {v:"sameRoom", label:"Same Room",      color:"#6366F1"},
           {v:"diffRoom", label:"Different Room",  color:"#0E9F8E"},
-          {v:"radiated", label:"Radiated",        color:"#8B5CF6"},
         ].map(o=>(
           <button key={o.v} type="button" onClick={()=>set("calcMode",o.v)}
             style={{flex:1,padding:"10px 0",borderRadius:9,border:`2px solid ${form.calcMode===o.v?o.color:"#E2E8F0"}`,
@@ -786,14 +796,6 @@ export default function FCUInputForm({project}){
             {o.label}
           </button>
         ))}
-      </div>
-
-      {/* Required NC */}
-      <div style={{padding:"14px 16px",borderRadius:14,background:"#fff",border:"1px solid #E2E8F0",boxShadow:"0 1px 4px rgba(0,0,0,.05)",display:"flex",alignItems:"center",gap:16}}>
-        <div style={{flex:1}}>
-          <SelectInput label="Required NC Level" value={String(form.requiredNC)} onChange={v=>set("requiredNC",Number(v))} options={NC_ROWS.map(r=>({value:String(r.nc),label:`NC ${r.nc}`}))}/>
-        </div>
-        {calcNC!==null&&<div style={{padding:"10px 18px",borderRadius:10,background:ncPass?"#F0FDF4":"#FEF2F2",border:`2px solid ${ncColor}`,fontWeight:800,fontSize:14,color:ncColor,fontFamily:"Plus Jakarta Sans,sans-serif",whiteSpace:"nowrap"}}>NC {calcNC} {ncPass?"✓ PASS":"✗ FAIL"}</div>}
       </div>
 
       {/* SWL */}
@@ -852,7 +854,7 @@ export default function FCUInputForm({project}){
                 {form.p2_erlCase==="case2"&&<div style={{display:"grid",gridTemplateColumns:"1fr",gap:10,marginBottom:10}}>
                   <SelectInput label="NC Rating" value={form.p2_erlNC} onChange={v=>set("p2_erlNC",v)} options={Object.keys(ERL_TABLE).map(k=>({value:k,label:k}))}/>
                 </div>}
-                <ILTable rows={[{label:form.p2_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2_erlW}×${form.p2_erlH}mm (dB)`:`End Reflection Factor — ${form.p2_erlNC} (dB)`,values:p2_erl,color:"#3B82F6"}]}/>
+                <ILTable rows={[{label:form.p2_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2_erlW}×${form.p2_erlH}mm (dB)`:`End Reflection Factor — ${form.p2_erlNC} criterion (dB)`,values:form.p2_erlCase==="case1"?calcERLAcoustic(form.p2_erlW,form.p2_erlH):calcERLNC(form.p2_erlNC),color:"#3B82F6"}]}/>
               </>}
             </Section>
             <Section icon={Wind} title="Space / Distance Effect — R/A Duct to Grill" color="#3B82F6" onToggle={()=>set("p2_grillDistOn",!form.p2_grillDistOn)} isOn={form.p2_grillDistOn}>
@@ -891,6 +893,25 @@ export default function FCUInputForm({project}){
 
       {/* ═══ DIFFERENT ROOM MODE ═══ */}
       {isDiffRoom&&<>
+        {/* Sub-mode selector */}
+        <div style={{display:"flex",gap:8,padding:"10px 14px",borderRadius:12,background:"#F8FAFC",border:"1px solid #E2E8F0"}}>
+          <span style={{fontSize:12.5,fontWeight:600,color:"#475569",alignSelf:"center",marginRight:4}}>Sheet:</span>
+          {[
+            {v:"ductChain", label:"Duct Chain (P1 Supply + P2 Return)", color:"#0E9F8E"},
+            {v:"radiated",  label:"Radiated / False Ceiling (P3)",       color:"#8B5CF6"},
+          ].map(o=>(
+            <button key={o.v} type="button" onClick={()=>set("diffRoomSheet",o.v)}
+              style={{flex:1,padding:"8px 0",borderRadius:9,border:`2px solid ${form.diffRoomSheet===o.v?o.color:"#E2E8F0"}`,
+                background:form.diffRoomSheet===o.v?o.color:"#fff",
+                color:form.diffRoomSheet===o.v?"#fff":"#64748B",cursor:"pointer",fontWeight:700,fontSize:13,
+                fontFamily:"Plus Jakarta Sans,sans-serif",transition:"all .15s"}}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+
+        {/* ── Duct Chain sheet ── */}
+        {form.diffRoomSheet==="ductChain"&&<>
         {/* PATH 1 — Supply */}
         <div style={{borderLeft:"3px solid #0E9F8E",borderRadius:"0 12px 12px 0"}}>
           <PathHeader color="#0E9F8E" textColor="#065F46" borderColor="#A7F3D0" bg="#E3F8F5" icon={Wind} label="Path 1 — Supply Duct" onKey="p1_on"/>
@@ -933,7 +954,7 @@ export default function FCUInputForm({project}){
                 {form.p2dr_erlCase==="case2"&&<div style={{display:"grid",gridTemplateColumns:"1fr",gap:10,marginBottom:10}}>
                   <SelectInput label="NC Rating" value={form.p2dr_erlNC} onChange={v=>set("p2dr_erlNC",v)} options={Object.keys(ERL_TABLE).map(k=>({value:k,label:k}))}/>
                 </div>}
-                <ILTable rows={[{label:form.p2dr_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2dr_erlW}×${form.p2dr_erlH}mm (dB)`:`End Reflection Factor — ${form.p2dr_erlNC} (dB)`,values:p2dr_erl,color:"#3B82F6"}]}/>
+                <ILTable rows={[{label:form.p2dr_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2dr_erlW}×${form.p2dr_erlH}mm (dB)`:`End Reflection Factor — ${form.p2dr_erlNC} criterion (dB)`,values:form.p2dr_erlCase==="case1"?calcERLAcoustic(form.p2dr_erlW,form.p2dr_erlH):calcERLNC(form.p2dr_erlNC),color:"#3B82F6"}]}/>
               </>}
             </Section>
             <Section icon={Wind} title="Space / Distance Effect — R/A Duct to Grill" color="#3B82F6" onToggle={()=>set("p2dr_grillDistOn",!form.p2dr_grillDistOn)} isOn={form.p2dr_grillDistOn}>
@@ -953,10 +974,10 @@ export default function FCUInputForm({project}){
             </Section>
           </div>}
         </div>
-      </>}
+        </> /* end ductChain */}
 
-      {/* ═══ RADIATED ONLY MODE ═══ */}
-      {isRadiated&&<>
+        {/* ── Radiated sheet ── */}
+        {form.diffRoomSheet==="radiated"&&<>
         <div style={{borderLeft:"3px solid #8B5CF6",borderRadius:"0 12px 12px 0"}}>
           <div style={{display:"flex",alignItems:"center",padding:"10px 16px",background:"#F5F3FF",borderRadius:"12px 12px 0 0",border:"1px solid #DDD6FE",borderBottom:"none"}}>
             <Layers size={16} color="#8B5CF6"/><span style={{fontFamily:"Plus Jakarta Sans,sans-serif",fontWeight:800,fontSize:14,color:"#5B21B6",marginLeft:10}}>Radiated Path — False Ceiling Transmission Loss</span>
@@ -973,28 +994,30 @@ export default function FCUInputForm({project}){
             </Section>
           </div>
         </div>
+        </> /* end radiated */}
       </>}
+
     </div>
   );
 
   const ResultsTab=(
     <div style={{display:"flex",flexDirection:"column",gap:14}}>
 
-      {/* PATH 1 */}
-      {!isRadiated&&form.p1_on&&<Section icon={Wind} title="Path 1 — Supply Duct" color="#0E9F8E">
+      {/* PATH 1 — not shown when diffRoom radiated sheet */}
+      {(!isDiffRadiated)&&form.p1_on&&<Section icon={Wind} title="Path 1 — Supply Duct" color="#0E9F8E">
         <ILTable rows={[
           {label:"Sound Power Level (non A-wtd) dB",values:SWL},
           {label:"Environmental Correction Factor",  values:ENV_CF},
           ...(p1_ductResults.filter((res,idx)=>idx>0&&res.d.branchIncluded).map(res=>({label:`${res.d.label} — Branch Power Division (dB)`,values:BANDS.map(()=>res.branchDB)}))),
-          ...(p1_ductResults.filter(res=>res.d.type==="unlined").flatMap(res=>[
+          ...(p1_ductResults.filter(res=>res.d.type==="unlined"&&(res.ductIL.some(v=>v!==0)||Number(res.d.elbows)>0)).flatMap(res=>[
             {label:`${res.d.label} — Unlined Duct IL (dB)`,values:res.ductIL},
             ...(Number(res.d.elbows)>0?[{label:`${res.d.label} — Elbow IL ×${res.d.elbows} (dB)`,values:res.elbowIL}]:[]),
           ])),
-          ...(p1_ductResults.filter(res=>res.d.type==="lined").flatMap(res=>[
+          ...(p1_ductResults.filter(res=>res.d.type==="lined"&&(res.ductIL.some(v=>v!==0)||Number(res.d.elbows)>0)).flatMap(res=>[
             {label:`${res.d.label} — Lined Duct IL (dB)`,values:res.ductIL},
             ...(Number(res.d.elbows)>0?[{label:`${res.d.label} — Elbow IL ×${res.d.elbows} (dB)`,values:res.elbowIL}]:[]),
           ])),
-          ...(form.p1_flexOn?[{label:"Flexible Duct Insertion Loss (dB)",values:p1_flexIL}]:[]),
+          ...(form.p1_flexOn&&p1_flexIL.some(v=>v!==0)?[{label:"Flexible Duct Insertion Loss (dB)",values:p1_flexIL}]:[]),
           {label:form.p1_roomMode==="spaceRoom"?"Space/Room Effect @ Receiver (dB)":"Distance Effect (dB)",values:p1_roomEff},
           ...(form.p1_erlOn?[{label:form.p1_erlCase==="case1"?`ERL Case 1 (DG) — Diffuser ${form.p1_erlW}×${form.p1_erlH}mm (dB)`:`End Reflection Factor (${form.p1_erlNC}) — Grill/Diffuser`,values:p1_erl}]:[]),
           {label:"Total Lp @ Receiver (dB)",values:p1_totalLp,highlight:"total",color:"#065F46"},
@@ -1004,18 +1027,18 @@ export default function FCUInputForm({project}){
       {/* PATH 2 — sameRoom (full duct chain) */}
       {isSameRoom&&form.p2_on&&<Section icon={Wind} title="Path 2 — Return Path" color="#3B82F6">
         <ILTable rows={[
-          {label:"Sound Power Level dB(A)",values:SWL_A_arr},
+          {label:"Sound Power Level (non A-wtd) dB",values:SWL},
           {label:"Environmental Correction Factor",values:ENV_CF},
           ...(p2_ductResults.filter((res,idx)=>idx>0&&res.d.branchIncluded).map(res=>({label:`${res.d.label} — Branch Power Division (dB)`,values:BANDS.map(()=>res.branchDB)}))),
-          ...(p2_ductResults.filter(res=>res.d.type==="unlined").flatMap(res=>[
+          ...(p2_ductResults.filter(res=>res.d.type==="unlined"&&(res.ductIL.some(v=>v!==0)||Number(res.d.elbows)>0)).flatMap(res=>[
             {label:`${res.d.label} — Unlined Duct IL (dB)`,values:res.ductIL},
             ...(Number(res.d.elbows)>0?[{label:`${res.d.label} — Elbow IL ×${res.d.elbows} (dB)`,values:res.elbowIL}]:[]),
           ])),
-          ...(p2_ductResults.filter(res=>res.d.type==="lined").flatMap(res=>[
+          ...(p2_ductResults.filter(res=>res.d.type==="lined"&&(res.ductIL.some(v=>v!==0)||Number(res.d.elbows)>0)).flatMap(res=>[
             {label:`${res.d.label} — Lined Duct IL (dB)`,values:res.ductIL},
             ...(Number(res.d.elbows)>0?[{label:`${res.d.label} — Elbow IL ×${res.d.elbows} (dB)`,values:res.elbowIL}]:[]),
           ])),
-          ...(form.p2_flexOn?[{label:"Flexible Duct Insertion Loss — Return (dB)",values:p2_flexIL}]:[]),
+          ...(form.p2_flexOn&&p2_flexIL.some(v=>v!==0)?[{label:"Flexible Duct Insertion Loss — Return (dB)",values:p2_flexIL}]:[]),
           ...(form.p2_grillDistOn?[{label:"Distance Effect — R/A Duct to Grill (dB)",values:p2_grillDistEff}]:[]),
           {label:form.p2_roomMode==="spaceRoom"?"Space/Room Effect @ Receiver (dB)":"Distance Effect (dB)",values:p2_roomEff},
           ...(form.p2_erlOn?[{label:form.p2_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2_erlW}×${form.p2_erlH}mm (dB)`:`End Reflection Factor (${form.p2_erlNC}) — R/A Grill`,values:p2_erl}]:[]),
@@ -1023,21 +1046,21 @@ export default function FCUInputForm({project}){
         ]}/>
       </Section>}
 
-      {/* PATH 2 — diffRoom (full duct chain) */}
-      {isDiffRoom&&form.p2_on&&<Section icon={Wind} title="Path 2 — Return Path (Full Duct Chain)" color="#3B82F6">
+      {/* PATH 2 — diffRoom duct chain only */}
+      {isDiffDuct&&form.p2_on&&<Section icon={Wind} title="Path 2 — Return Path (Full Duct Chain)" color="#3B82F6">
         <ILTable rows={[
-          {label:"Sound Power Level dB(A)",values:SWL_A_arr},
+          {label:"Sound Power Level (non A-wtd) dB",values:SWL},
           {label:"Environmental Correction Factor",values:ENV_CF},
           ...(p2dr_ductResults.filter((res,idx)=>idx>0&&res.d.branchIncluded).map(res=>({label:`${res.d.label} — Branch Power Division (dB)`,values:BANDS.map(()=>res.branchDB)}))),
-          ...(p2dr_ductResults.filter(res=>res.d.type==="unlined").flatMap(res=>[
+          ...(p2dr_ductResults.filter(res=>res.d.type==="unlined"&&(res.ductIL.some(v=>v!==0)||Number(res.d.elbows)>0)).flatMap(res=>[
             {label:`${res.d.label} — Unlined Duct IL (dB)`,values:res.ductIL},
             ...(Number(res.d.elbows)>0?[{label:`${res.d.label} — Elbow IL ×${res.d.elbows} (dB)`,values:res.elbowIL}]:[]),
           ])),
-          ...(p2dr_ductResults.filter(res=>res.d.type==="lined").flatMap(res=>[
+          ...(p2dr_ductResults.filter(res=>res.d.type==="lined"&&(res.ductIL.some(v=>v!==0)||Number(res.d.elbows)>0)).flatMap(res=>[
             {label:`${res.d.label} — Lined Duct IL (dB)`,values:res.ductIL},
             ...(Number(res.d.elbows)>0?[{label:`${res.d.label} — Elbow IL ×${res.d.elbows} (dB)`,values:res.elbowIL}]:[]),
           ])),
-          ...(form.p2dr_flexOn?[{label:"Flexible Duct Insertion Loss — Return (dB)",values:p2dr_flexIL}]:[]),
+          ...(form.p2dr_flexOn&&p2dr_flexIL.some(v=>v!==0)?[{label:"Flexible Duct Insertion Loss — Return (dB)",values:p2dr_flexIL}]:[]),
           ...(form.p2dr_grillDistOn?[{label:"Distance Effect — R/A Duct to Grill (dB)",values:p2dr_grillDistEff}]:[]),
           {label:form.p2dr_roomMode==="spaceRoom"?"Space/Room Effect @ Receiver (dB)":"Distance Effect (dB)",values:p2dr_roomEff},
           ...(form.p2dr_erlOn?[{label:form.p2dr_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2dr_erlW}×${form.p2dr_erlH}mm (dB)`:`End Reflection Factor (${form.p2dr_erlNC}) — R/A Grill`,values:p2dr_erl}]:[]),
@@ -1045,8 +1068,8 @@ export default function FCUInputForm({project}){
         ]}/>
       </Section>}
 
-      {/* PATH 3 — only in sameRoom (optional) or radiated mode */}
-      {(isSameRoom&&form.p3_on||isRadiated)&&<Section icon={Layers} title="Path 3 — Radiated Path" color="#8B5CF6">
+      {/* PATH 3 — sameRoom optional P3, or diffRoom radiated sheet */}
+      {(isSameRoom&&form.p3_on||isDiffRadiated)&&<Section icon={Layers} title="Path 3 — Radiated Path" color="#8B5CF6">
         <ILTable rows={[
           {label:"Sound Power Level (non A-wtd) dB",values:SWL},
           {label:`Transmission Loss — ${form.p3_material}`,values:p3_ceilTL},
@@ -1058,10 +1081,10 @@ export default function FCUInputForm({project}){
       {/* COMBINED */}
       {combined&&<Section icon={Calculator} title="Combination of Path Results — Logarithmic Addition" color="#6366F1">
         <ILTable rows={[
-          ...(!isRadiated&&form.p1_on?[{label:"Path 1 — Supply Duct (Final Noise dB)",values:p1_final,color:"#065F46"}]:[]),
+          ...(!isDiffRadiated&&form.p1_on?[{label:"Path 1 — Supply Duct (Final Noise dB)",values:p1_final,color:"#065F46"}]:[]),
           ...(isSameRoom&&form.p2_on?[{label:"Path 2 — Return Path (Final Noise dB)",values:p2_final,color:"#1E40AF"}]:[]),
-          ...(isDiffRoom&&form.p2_on?[{label:"Path 2 — Return Path Full Chain (Final Noise dB)",values:p2dr_final,color:"#1E40AF"}]:[]),
-          ...((isRadiated||(isSameRoom&&form.p3_on))?[{label:"Path 3 — Radiated Path (Total Lp dB)",values:p3_totalLp,color:"#5B21B6"}]:[]),
+          ...(isDiffDuct&&form.p2_on?[{label:"Path 2 — Return Path Full Chain (Final Noise dB)",values:p2dr_final,color:"#1E40AF"}]:[]),
+          ...((isSameRoom&&form.p3_on||isDiffRadiated)?[{label:"Path 3 — Radiated Path (Total Lp dB)",values:p3_totalLp,color:"#5B21B6"}]:[]),
           {label:"Total Lp at Receiver Location (dB)",values:combined,highlight:"total"},
           {label:`Required Noise Level: NC ${form.requiredNC} (dB)`,values:ncRow.left,color:"#1D4ED8"},
           {label:"Additional dB Reduction Required",values:(addlRed||[]).map(v=>r1(v)),color:(addlRed||[]).some(v=>v>0)?"#DC2626":"#16A34A"},
@@ -1075,10 +1098,10 @@ export default function FCUInputForm({project}){
                 {BANDS.map(b=><th key={b} style={{...thS,background:"transparent",color:"#5B21B6"}}>{b}</th>)}
               </tr></thead>
               <tbody>
-                {!isRadiated&&form.p1_on&&<tr><td style={{...tdL,fontSize:11,color:"#065F46"}}>Path 1 (dB)</td>{p1_final.map((v,i)=><td key={i} style={{...tdS,fontSize:11,color:"#065F46"}}>{r2(v)}</td>)}</tr>}
+                {!isDiffRadiated&&form.p1_on&&<tr><td style={{...tdL,fontSize:11,color:"#065F46"}}>Path 1 (dB)</td>{p1_final.map((v,i)=><td key={i} style={{...tdS,fontSize:11,color:"#065F46"}}>{r2(v)}</td>)}</tr>}
                 {isSameRoom&&form.p2_on&&<tr style={{background:"#F8FAFC"}}><td style={{...tdL,fontSize:11,color:"#1E40AF"}}>Path 2 (dB)</td>{p2_final.map((v,i)=><td key={i} style={{...tdS,fontSize:11,color:"#1E40AF"}}>{r2(v)}</td>)}</tr>}
-                {isDiffRoom&&form.p2_on&&<tr style={{background:"#F8FAFC"}}><td style={{...tdL,fontSize:11,color:"#1E40AF"}}>Path 2 Return (dB)</td>{p2dr_final.map((v,i)=><td key={i} style={{...tdS,fontSize:11,color:"#1E40AF"}}>{r2(v)}</td>)}</tr>}
-                {(isRadiated||(isSameRoom&&form.p3_on))&&<tr><td style={{...tdL,fontSize:11,color:"#5B21B6"}}>Path 3 (dB)</td>{p3_totalLp.map((v,i)=><td key={i} style={{...tdS,fontSize:11,color:"#5B21B6"}}>{r2(v)}</td>)}</tr>}
+                {isDiffDuct&&form.p2_on&&<tr style={{background:"#F8FAFC"}}><td style={{...tdL,fontSize:11,color:"#1E40AF"}}>Path 2 Return (dB)</td>{p2dr_final.map((v,i)=><td key={i} style={{...tdS,fontSize:11,color:"#1E40AF"}}>{r2(v)}</td>)}</tr>}
+                {(isSameRoom&&form.p3_on||isDiffRadiated)&&<tr><td style={{...tdL,fontSize:11,color:"#5B21B6"}}>Path 3 (dB)</td>{p3_totalLp.map((v,i)=><td key={i} style={{...tdS,fontSize:11,color:"#5B21B6"}}>{r2(v)}</td>)}</tr>}
                 <tr style={{background:"#EDE9FE"}}>
                   <td style={{...tdL,fontSize:11,color:"#4338CA",fontWeight:800}}>10^(L/10) sum</td>
                   {BANDS.map((_,i)=>{
@@ -1139,4 +1162,4 @@ export default function FCUInputForm({project}){
       {tab==="results"&&ResultsTab}
     </div>
   );
-}
+} 

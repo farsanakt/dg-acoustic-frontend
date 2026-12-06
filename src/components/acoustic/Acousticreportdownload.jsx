@@ -453,7 +453,10 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
   const L   = Number(rm.length_m)  || 6;
   const W   = Number(rm.width_m)   || 4;
   const Ht  = Number(rm.height_m)  || 3;
-  const dist = isDuct ? 1 : (Number(rm.distance_m)||Number(de.distance_m)||3);
+  // FIX: receiver distance — always read from form, never hardcode 1 for duct paths
+  const dist = Number(rm.distance_m) || Number(de.distance_m) || 1;
+  // FIX: slab thickness — read from form field (rm.slab_mm) so diagram matches sheet input
+  const slabMm = Number(rm.slab_mm) || 460;
   const uid = diagramId||"g0";
   function f(n){ return (+n).toFixed(1); }
 
@@ -832,8 +835,7 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     </pattern>
     <rect x="${f(IL)}" y="${f(URT)}" width="${f(IW)}" height="${f(TSY-URT)}"
       fill="url(#up-hatch-${uid})" opacity="0.5"/>
-    <text x="${f(IL+IW/2)}" y="${f(URT+(TSY-URT)/2+5)}" text-anchor="middle"
-      font-size="12" font-weight="bold" fill="#1d4ed8" font-family="Arial" letter-spacing="1">UPPER FLOOR SPACE</text>
+    <!-- UPPER FLOOR SPACE label removed — badge shows path name instead -->
 
     <!-- ── LOWER FLOOR SPACE ── -->
     <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
@@ -843,8 +845,7 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     </pattern>
     <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
       fill="url(#lo-hatch-${uid})" opacity="0.5"/>
-    <text x="${f(IL+IW/2)}" y="${f(BSY+STHK+(LRB-BSY-STHK)/2+5)}" text-anchor="middle"
-      font-size="12" font-weight="bold" fill="#15803d" font-family="Arial" letter-spacing="1">LOWER FLOOR SPACE</text>
+    <!-- LOWER FLOOR SPACE label removed — badge shows path name instead -->
 
     <!-- ── PLANT ROOM INTERIOR ── -->
     <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="${f(PH)}" fill="${PLANT_BG}"/>
@@ -874,18 +875,30 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     <!-- ── DG SET + Ducts + Louvres ── -->
     ${drawDGSet()}
 
-    <!-- ── DIMENSION ANNOTATIONS ── -->
-    <!-- Slab thickness arrow (left of wall, between TSY and PT) -->
-    <line x1="${f(LWX-10)}" y1="${f(TSY)}" x2="${f(LWX-10)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
-    <line x1="${f(LWX-16)}" y1="${f(TSY)}" x2="${f(LWX-4)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
-    <line x1="${f(LWX-16)}" y1="${f(PT)}"  x2="${f(LWX-4)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
-    <text x="${f(LWX-130)}" y="${f(TSY+STHK/2+4)}" text-anchor="end" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${Math.round(STHK*10)} mm slab</text>
-
-    <!-- Room height dimension (far left vertical) -->
-    <line x1="${f(LWX-130)}" y1="${f(PT)}" x2="${f(LWX-130)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
-    <line x1="${f(LWX-137)}" y1="${f(PT)}" x2="${f(LWX-123)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
-    <line x1="${f(LWX-137)}" y1="${f(PB)}" x2="${f(LWX-123)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
-    <text x="${f(LWX-141)}" y="${f(PT+PH/2+4)}" text-anchor="end" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
+    <!-- ── DIMENSION ANNOTATIONS — LEFT side for through_wall/through_door, RIGHT side for all others ── -->
+    ${(path==="through_wall"||path==="through_door") ? `
+    <!-- Slab bracket — LEFT side (right side occupied by badge/receiver) -->
+    <line x1="${f(LWX-22)}" y1="${f(TSY)}" x2="${f(LWX-22)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-28)}" y1="${f(TSY)}" x2="${f(LWX-16)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-28)}" y1="${f(PT)}"  x2="${f(LWX-16)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(LWX-32)}" y="${f(TSY+STHK/2+4)}" text-anchor="end" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${slabMm} mm slab</text>
+    <!-- H= dimension — LEFT side -->
+    <line x1="${f(LWX-46)}" y1="${f(PT)}" x2="${f(LWX-46)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <line x1="${f(LWX-52)}" y1="${f(PT)}" x2="${f(LWX-40)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-52)}" y1="${f(PB)}" x2="${f(LWX-40)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(LWX-55)}" y="${f(PT+PH/2+4)}" text-anchor="end" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
+    ` : `
+    <!-- Slab bracket — RIGHT side (left side occupied by badge/receiver for exhaust/intake) -->
+    <line x1="${f(RWX+22)}" y1="${f(TSY)}" x2="${f(RWX+22)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(RWX+16)}" y1="${f(TSY)}" x2="${f(RWX+28)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(RWX+16)}" y1="${f(PT)}"  x2="${f(RWX+28)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(RWX+32)}" y="${f(TSY+STHK/2+4)}" text-anchor="start" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${slabMm} mm slab</text>
+    <!-- H= dimension — RIGHT side -->
+    <line x1="${f(RWX+56)}" y1="${f(PT)}" x2="${f(RWX+56)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <line x1="${f(RWX+50)}" y1="${f(PT)}" x2="${f(RWX+62)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(RWX+50)}" y1="${f(PB)}" x2="${f(RWX+62)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(RWX+66)}" y="${f(PT+PH/2+4)}" text-anchor="start" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
+    `}
 
     <!-- Room width dimension (above ceiling slab) -->
     <line x1="${f(IL)}" y1="${f(TSY-16)}" x2="${f(IR)}" y2="${f(TSY-16)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
@@ -893,8 +906,7 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     <line x1="${f(IR)}" y1="${f(TSY-22)}" x2="${f(IR)}" y2="${f(TSY-10)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
     <text x="${f(IL+IW/2)}" y="${f(TSY-19)}" text-anchor="middle" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">L=${L} m</text>
 
-    <!-- Room spec text -->
-    <text x="${f(IL+8)}" y="${f(TSY-38)}" font-size="10" fill="#475569" font-family="Arial" font-weight="600">Room: ${L} m (L) × ${W} m (W) × ${Ht} m (H)</text>`;
+    `;
 
   /* ═══ PATH-SPECIFIC: arrows + badge + receiver ═══
    *
@@ -930,9 +942,11 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
 
   if(path === "exhaust"){
     const arrY = exLouvCY;   // lower louvre
-    arrowsSvg += arrowL(LWX - 6, arrY, LWX - 80, arrY);
+    // FIX: arrow points OUTWARD (left, away from building) — arrowhead at far-left end
+    arrowsSvg += arrowR(LWX - 6, arrY, LWX - 160, arrY);
     badgesSvg += badge(LBX, arrY - 46, "EXHAUST");
-    badgesSvg += receiver(LBX, arrY + 36);
+    // FIX: receiver placed below badge with extra gap so it doesn't mix with slab annotation
+    badgesSvg += receiver(LBX, arrY + 56);
 
   } else if(path === "intake"){
     const arrY = inLouvCY;   // upper louvre
@@ -944,38 +958,40 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     const dh = PH * 0.65;
     arrowsSvg += drawDoor(PB, dh);
     const arrY = PT + PH * 0.52;
-    arrowsSvg += arrowR(IL + IW*0.55, arrY, RWX + 55, arrY, false);
-    // Badge ABOVE arrow, receiver well right and below badge
-    badgesSvg += badge(RBX, arrY - 40, "THROUGH DOOR");
-    badgesSvg += receiver(RRX, arrY + 10);
+    // Short arrow — just indicating direction through door, not scaled to distance
+    arrowsSvg += arrowR(IL + IW*0.55, arrY, RWX + 18, arrY, false);
+    // Badge and receiver close together just outside the right wall
+    badgesSvg += badge(RWX + 90, arrY - 38, "THROUGH DOOR");
+    badgesSvg += receiver(RWX + 90, arrY + 22);
 
   } else if(path === "through_wall"){
     const arrY = PT + PH * 0.46;
-    arrowsSvg += arrowR(IL + IW*0.1, arrY, RWX + 55, arrY, true);
+    // Short arrow — just indicating direction through wall, not scaled to distance
+    arrowsSvg += arrowR(IL + IW*0.1, arrY, RWX + 18, arrY, true);
     arrowsSvg += `<rect x="${f(IR)}" y="${f(PT+PH*0.28)}" width="${f(WTHK)}" height="${f(PH*0.38)}" fill="${PC}" opacity="0.2" rx="2"/>`;
-    badgesSvg += badge(RBX, arrY - 40, "THROUGH WALL");
-    badgesSvg += receiver(RRX, arrY + 10);
+    // Badge and receiver close together just outside the right wall
+    badgesSvg += badge(RWX + 90, arrY - 38, "THROUGH WALL");
+    badgesSvg += receiver(RWX + 90, arrY + 22);
 
   } else if(path === "through_ceiling_above"){
-    const arrX    = IL + IW * 0.45;
-    const arrBadX = arrX + 100;  // badge to the RIGHT of arrow, not on it
-    arrowsSvg += arrowR(arrX, PT + PH*0.55, arrX, TSY - 10, false);
-    arrowsSvg += `<rect x="${f(arrX-30)}" y="${f(TSY)}" width="60" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
-    // Badge right of arrow at mid-room height — not on the arrow line
-    badgesSvg += badge(arrBadX, PT + PH*0.42, "THROUGH CEILING ABOVE");
-    // Receiver in upper space, right side
-    badgesSvg += receiver(Math.min(IR - 55, arrX + 185), URT + 22);
+    // Arrow in left-centre of room
+    const arrX = IL + IW * 0.35;
+    arrowsSvg += arrowR(arrX, PT + PH*0.65, arrX, TSY, false);
+    arrowsSvg += `<rect x="${f(arrX-24)}" y="${f(TSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    // Badge+receiver RIGHT beside arrow tip in upper space — just above slab top (TSY=124)
+    // Upper space URT=20 to TSY=124. Badge at TSY-62, receiver at TSY-22 — both above slab, next to arrow
+    badgesSvg += badge(arrX + 68, TSY - 62, "THROUGH CEILING ABOVE");
+    badgesSvg += receiver(arrX + 68, TSY - 22);
 
   } else if(path === "through_ceiling_below"){
-    const arrX    = IL + IW * 0.45;
-    const arrBadX = arrX + 100;  // badge to the RIGHT of arrow
-    const lowerMid = BSY + STHK + (LRB - BSY - STHK) * 0.45;
-    arrowsSvg += arrowR(arrX, PT + PH*0.45, arrX, lowerMid, false);
-    arrowsSvg += `<rect x="${f(arrX-30)}" y="${f(BSY)}" width="60" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
-    // Badge right of arrow at upper plant room height — clearly visible
-    badgesSvg += badge(arrBadX, PT + PH*0.28, "THROUGH CEILING BELOW");
-    // Receiver in lower space, right side
-    badgesSvg += receiver(Math.min(IR - 55, arrX + 185), BSY + STHK + (LRB - BSY - STHK) * 0.3);
+    // Arrow in left-centre of room
+    const arrX = IL + IW * 0.35;
+    arrowsSvg += arrowR(arrX, PT + PH*0.35, arrX, BSY + STHK, false);
+    arrowsSvg += `<rect x="${f(arrX-24)}" y="${f(BSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    // Badge+receiver RIGHT beside arrow tip in lower space — just below slab bottom (BSY+STHK=451)
+    // Receiver at BSY+STHK+22, badge at BSY+STHK+62 — both just below slab, next to arrow
+    badgesSvg += receiver(arrX + 68, BSY + STHK + 22);
+    badgesSvg += badge(arrX + 68, BSY + STHK + 62, "THROUGH CEILING BELOW");
   }
 
   pSvg = arrowsSvg + badgesSvg;  // badges always on top of arrows
