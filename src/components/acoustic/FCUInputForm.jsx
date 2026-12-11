@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Wind, Waves, ChevronDown, ChevronUp, Calculator, Layers, Zap } from "lucide-react";
+import FCUReportDownload from "./FCUReportDownload";
 
 const BANDS     = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
 const BAND_KEYS = ["hz63","hz125","hz250","hz500","hz1000","hz2000","hz4000","hz8000"];
@@ -1153,6 +1154,7 @@ export default function FCUInputForm({project}){
     <div style={{fontFamily:"Inter,sans-serif",padding:"0 0 40px"}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,flexWrap:"wrap",gap:12}}>
         <h2 style={{fontFamily:"Plus Jakarta Sans,sans-serif",fontWeight:800,fontSize:18,color:"#0F172A",margin:0}}>FCU — Duct-Borne Noise Assessment</h2>
+        <FCUReportDownload form={form}/>
       </div>
       <div style={{display:"flex",borderBottom:"1.5px solid #E2E8F0",marginBottom:20,gap:4}}>
         <TAB id="input" label="Input Form"/>
@@ -1162,4 +1164,4 @@ export default function FCUInputForm({project}){
       {tab==="results"&&ResultsTab}
     </div>
   );
-} 
+}

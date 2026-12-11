@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Wind, Waves, ChevronDown, ChevronUp, Calculator, Layers, Zap } from "lucide-react";
+import FAHUReportDownload from "./FAHUReportDownload";
 
 /* ═══════════════════════════════════════════════════════════════════
    FAHU ACOUSTIC CALCULATION SHEET
@@ -843,6 +844,7 @@ export default function FAHUInputForm({project}){
         <h2 style={{fontFamily:"Plus Jakarta Sans,sans-serif",fontWeight:800,fontSize:18,color:"#0F172A",margin:0}}>
           FAHU — Duct-Borne &amp; Radiated Noise Assessment
         </h2>
+        <FAHUReportDownload forms={forms} project={project}/>
       </div>
 
       {/* ── Path selector tabs ── */}

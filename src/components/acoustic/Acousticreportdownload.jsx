@@ -27,10 +27,11 @@
  *
  * ADDED (no calc changes):
  *   - SWL vs Frequency bar chart (SVG) at start of each path section
- *   - Geometric room diagram (SVG 3D box) per path section
+ *   - Geometric room diagram (SVG 3D box) per path section — DG or Pump variant
  *   - NC curve graph (SVG) at end of full report
  *   - NR curve graph (SVG) at end of full report
  *   - Professional classic report styling
+ *   - Equipment-type-specific report: "Pump" shows pump room diagram + pump labels
  */
 import { useState, useMemo } from "react";
 import { Loader2, FileText, FileIcon } from "lucide-react";
@@ -124,14 +125,75 @@ function calcRockwoolRVC(L,W,H,alphaObj){
     return r1(10*Math.log10(V)-10*Math.log10(T)-14);
   });
 }
+// NC TABLE — full per-integer values (NC 15–80) from the PDF reference document
+// vals[8] = per-band SPL [63,125,250,500,1000,2000,4000,8000 Hz] for NC curve
 const NC_TABLE=[
-  {nc:20,vals:[47,36,29,22,17,14,12,11]},{nc:25,vals:[54,44,35,28,22,18,15,13]},
-  {nc:30,vals:[59,48,39,31,24,20,17,16]},{nc:35,vals:[63,52,43,34,27,22,19,17]},
-  {nc:40,vals:[67,57,47,38,30,25,21,19]},{nc:45,vals:[70,60,50,41,33,27,23,21]},
-  {nc:50,vals:[73,62,53,44,35,29,25,22]},{nc:55,vals:[75,64,56,47,38,31,27,24]},
-  {nc:60,vals:[78,67,58,49,40,33,28,26]},{nc:65,vals:[80,69,61,52,42,35,30,27]},
-  {nc:70,vals:[83,72,64,55,45,37,32,29]},{nc:75,vals:[86,75,67,58,48,40,35,32]},
-  {nc:80,vals:[88,77,69,61,51,42,37,34]},
+  {nc:15, vals:[47.0,36.0,29.0,22.0,17.0,14.0,12.0,11.0]},
+  {nc:16, vals:[47.8,36.8,29.8,22.8,18.0,15.0,13.0,12.0]},
+  {nc:17, vals:[49.08,38.08,31.08,24.08,19.6,16.6,14.6,13.6]},
+  {nc:18, vals:[50.23,39.23,32.23,25.23,21.04,18.04,16.04,15.04]},
+  {nc:19, vals:[50.85,39.85,32.85,25.85,21.81,18.81,16.81,15.81]},
+  {nc:20, vals:[51.0,40.0,33.0,26.0,22.0,19.0,17.0,16.0]},
+  {nc:21, vals:[51.6,40.8,33.8,27.0,23.0,20.0,18.0,17.0]},
+  {nc:22, vals:[52.56,42.08,35.08,28.6,24.6,21.6,19.6,18.6]},
+  {nc:23, vals:[53.42,43.23,36.23,30.04,26.04,23.04,21.04,20.04]},
+  {nc:24, vals:[53.88,43.85,36.85,30.81,26.81,23.81,21.81,20.81]},
+  {nc:25, vals:[54.0,44.0,37.0,31.0,27.0,24.0,22.0,21.0]},
+  {nc:26, vals:[54.6,44.8,37.8,31.8,27.8,25.0,23.2,22.2]},
+  {nc:27, vals:[55.56,46.08,39.08,33.08,29.08,26.6,25.12,24.12]},
+  {nc:28, vals:[56.42,47.23,40.23,34.23,30.23,28.04,26.85,25.85]},
+  {nc:29, vals:[56.88,47.85,40.85,34.85,30.85,28.81,27.77,26.77]},
+  {nc:30, vals:[57.0,48.0,41.0,35.0,31.0,29.0,28.0,27.0]},
+  {nc:31, vals:[57.6,48.8,41.8,36.0,32.0,30.0,29.0,28.0]},
+  {nc:32, vals:[58.56,50.08,43.08,37.6,33.6,31.6,30.6,29.6]},
+  {nc:33, vals:[59.42,51.23,44.23,39.04,35.04,33.04,32.04,31.04]},
+  {nc:34, vals:[59.88,51.85,44.85,39.81,35.81,33.81,32.81,31.81]},
+  {nc:35, vals:[60.0,52.0,45.0,40.0,36.0,34.0,33.0,32.0]},
+  {nc:36, vals:[60.8,52.8,46.0,41.0,37.0,35.0,34.0,33.0]},
+  {nc:37, vals:[62.08,54.08,47.6,42.6,38.6,36.6,35.6,34.6]},
+  {nc:38, vals:[63.23,55.23,49.04,44.04,40.04,38.04,37.04,36.04]},
+  {nc:39, vals:[63.85,55.85,49.81,44.81,40.81,38.81,37.81,36.81]},
+  {nc:40, vals:[64.0,56.0,50.0,45.0,41.0,39.0,38.0,37.0]},
+  {nc:41, vals:[64.6,56.8,50.8,45.8,42.0,40.0,39.0,38.0]},
+  {nc:42, vals:[65.56,58.08,52.08,47.08,43.6,41.6,40.6,39.6]},
+  {nc:43, vals:[66.42,59.23,53.23,48.23,45.04,43.04,42.04,41.04]},
+  {nc:44, vals:[66.88,59.85,53.85,48.85,45.81,43.81,42.81,41.81]},
+  {nc:45, vals:[67.0,60.0,54.0,49.0,46.0,44.0,43.0,42.0]},
+  {nc:46, vals:[67.8,60.8,54.8,50.0,47.0,45.0,44.0,43.0]},
+  {nc:47, vals:[69.08,62.08,56.08,51.6,48.6,46.6,45.6,44.6]},
+  {nc:48, vals:[70.23,63.23,57.23,53.04,50.04,48.04,47.04,46.04]},
+  {nc:49, vals:[70.85,63.85,57.85,53.81,50.81,48.81,47.81,46.81]},
+  {nc:50, vals:[71.0,64.0,58.0,54.0,51.0,49.0,48.0,47.0]},
+  {nc:51, vals:[71.6,64.6,58.8,54.8,52.0,50.0,49.0,48.0]},
+  {nc:52, vals:[72.56,65.56,60.08,56.08,53.6,51.6,50.6,49.6]},
+  {nc:53, vals:[73.42,66.42,61.23,57.23,55.04,53.04,52.04,51.04]},
+  {nc:54, vals:[73.88,66.88,61.85,57.85,55.81,53.81,52.81,51.81]},
+  {nc:55, vals:[74.0,67.0,62.0,58.0,56.0,54.0,53.0,52.0]},
+  {nc:56, vals:[74.6,67.8,63.0,59.0,57.0,55.0,54.0,53.0]},
+  {nc:57, vals:[75.56,69.08,64.6,60.6,58.6,56.6,55.6,54.6]},
+  {nc:58, vals:[76.42,70.23,66.04,62.04,60.04,58.04,57.04,56.04]},
+  {nc:59, vals:[76.88,70.85,66.81,62.81,60.81,58.81,57.81,56.81]},
+  {nc:60, vals:[77.0,71.0,67.0,63.0,61.0,59.0,58.0,57.0]},
+  {nc:61, vals:[77.6,71.8,67.8,64.0,62.0,60.0,59.0,58.0]},
+  {nc:62, vals:[78.56,73.08,69.08,65.6,63.6,61.6,60.6,59.6]},
+  {nc:63, vals:[79.42,74.23,70.23,67.04,65.04,63.04,62.04,61.04]},
+  {nc:64, vals:[79.88,74.85,70.85,67.81,65.81,63.81,62.81,61.81]},
+  {nc:65, vals:[80.0,75.0,71.0,68.0,66.0,64.0,63.0,62.0]},
+  {nc:66, vals:[81.0,76.0,72.0,69.0,67.0,65.0,64.0,63.0]},
+  {nc:67, vals:[81.0,77.0,73.0,70.0,68.0,66.0,65.0,64.0]},
+  {nc:68, vals:[82.0,77.0,73.0,71.0,69.0,67.0,66.0,65.0]},
+  {nc:69, vals:[82.0,78.0,74.0,72.0,70.0,68.0,67.0,66.0]},
+  {nc:70, vals:[83.0,79.0,75.0,73.0,71.0,69.0,68.0,67.0]},
+  {nc:71, vals:[84.0,80.0,76.0,74.0,72.0,70.0,69.0,68.0]},
+  {nc:72, vals:[84.0,81.0,77.0,75.0,73.0,71.0,70.0,69.0]},
+  {nc:73, vals:[85.0,81.0,77.0,76.0,74.0,72.0,71.0,70.0]},
+  {nc:74, vals:[85.0,82.0,78.0,77.0,75.0,73.0,72.0,71.0]},
+  {nc:75, vals:[86.0,83.0,79.0,78.0,76.0,74.0,73.0,72.0]},
+  {nc:76, vals:[87.0,84.0,80.0,79.0,77.0,75.0,74.0,73.0]},
+  {nc:77, vals:[87.0,85.0,81.0,80.0,78.0,76.0,75.0,74.0]},
+  {nc:78, vals:[88.0,85.0,81.0,81.0,79.0,77.0,76.0,75.0]},
+  {nc:79, vals:[88.0,86.0,82.0,82.0,80.0,78.0,77.0,76.0]},
+  {nc:80, vals:[89.0,87.0,83.0,83.0,81.0,79.0,78.0,77.0]},
 ];
 const STC_ROWS=[
   {nc:20,dba:[-45,-35,-29,-25,-22,-20,-19,-18]},{nc:25,dba:[-40,-30,-24,-20,-18,-16,-15,-14]},
@@ -149,7 +211,8 @@ function getNCCriteria(ncLevel){
   return row?row.vals:BANDS.map(()=>0);
 }
 function calcNCRating(lpArr){
-  for(const {nc,vals} of NC_TABLE){ if(!lpArr.some((v,i)=>v>vals[i])) return nc; }
+  const sorted=[...NC_TABLE].sort((a,b)=>a.nc-b.nc);
+  for(const {nc,vals} of sorted){ if(!lpArr.some((v,i)=>v>vals[i])) return nc; }
   return ">80";
 }
 /* NR Table — exact values from Table 5: Sound Pressure Level For Each NR Level */
@@ -442,184 +505,113 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel){
 }
 
 /**
- * buildGeometricDiagram — Cutaway building cross-section showing plant room with
- * concrete slabs, walls, DG equipment, and colored directional sound-path arrows.
- * Matches the reference illustration style: room cutaway with floors/walls visible.
+ * buildPumpGeometricDiagram — Pump room cross-section SVG diagram.
+ * Same structure as DG diagram but shows pump unit instead of DG/fan set.
+ * No exhaust/intake ducts (pumps use through-wall/door/ceiling paths only).
  */
-function buildGeometricDiagram(form, path, pathLabel, diagramId){
+function buildPumpGeometricDiagram(form, path, pathLabel, diagramId){
   const rm   = form.room           || {};
   const de   = form.distanceEffect || {};
-  const isDuct = DUCT_PATHS.includes(path);
   const L   = Number(rm.length_m)  || 6;
   const W   = Number(rm.width_m)   || 4;
   const Ht  = Number(rm.height_m)  || 3;
-  // FIX: receiver distance — always read from form, never hardcode 1 for duct paths
   const dist = Number(rm.distance_m) || Number(de.distance_m) || 1;
-  // FIX: slab thickness — read from form field (rm.slab_mm) so diagram matches sheet input
-  const slabMm = Number(rm.slab_mm) || 460;
-  const uid = diagramId||"g0";
+  const slabMm = Number(rm.slab_mm) || 300;
+  const uid = diagramId||"p0";
   function f(n){ return (+n).toFixed(1); }
 
-  /* ── Canvas ──
-   * Left zone  0–220  : outside left wall — exhaust/intake arrows + labels
-   * Building  220–840  : plant room cross-section
-   * Right zone 840–1100: outside right wall — door/wall/ceiling arrows + labels
-   */
   const SW = 1100, SH = 600;
 
-  /* ── Building geometry ──
-   * From reference image (front elevation cutaway):
-   *   - Ceiling slab (RC) top of plant room
-   *   - Floor slab (RC) bottom of plant room
-   *   - Left wall (RC) — has EXHAUST louvre upper + INTAKE louvre lower
-   *   - Right wall (RC) — has DOOR + is THROUGH WALL path
-   *   - DG cabinet (centre-left of room) on floor
-   *   - Fan blower (centre-right of room) on floor
-   *   - Exhaust duct: runs from fan UP then bends LEFT to left wall louvre (upper)
-   *   - Intake duct: enters from left wall louvre (lower), runs RIGHT to fan base
-   */
-  const LWX  = 220;    // left wall outer edge X
-  const RWX  = 830;    // right wall outer edge X
-  const WTHK = 36;     // wall thickness px
-  const STHK = 46;     // slab thickness px
-  const IL   = LWX + WTHK;    // inner left  = 256
-  const IR   = RWX - WTHK;    // inner right = 794
-  const IW   = IR - IL;       // inner width = 538
+  const LWX  = 220;
+  const RWX  = 830;
+  const WTHK = 36;
+  const STHK = 46;
+  const IL   = LWX + WTHK;    // 256
+  const IR   = RWX - WTHK;    // 794
+  const IW   = IR - IL;       // 538
 
-  const PT   = 170;    // plant room top (inner surface of ceiling slab)
-  const PB   = 405;    // plant room bottom (inner surface of floor slab)
-  const PH   = PB - PT;        // plant room height = 235 px
-  const TSY  = PT - STHK;      // top slab top Y = 124
-  const BSY  = PB;              // floor slab top Y = 405
-  const URT  = 20;              // upper room top
-  const LRB  = SH - 24;        // lower room bottom
+  const PT   = 170;
+  const PB   = 405;
+  const PH   = PB - PT;        // 235
+  const TSY  = PT - STHK;      // 124
+  const BSY  = PB;              // 405
+  const URT  = 20;
+  const LRB  = SH - 24;
 
-  /* ── Path colours ── */
+  /* Path colours */
   const PC_MAP = {
-    exhaust:               "#e53e3e",
-    intake:                "#3182ce",
     through_door:          "#d97706",
     through_wall:          "#16a34a",
     through_ceiling_above: "#7c3aed",
     through_ceiling_below: "#0891b2",
+    exhaust:               "#e53e3e",
+    intake:                "#3182ce",
   };
   const PC = PC_MAP[path] || "#6366f1";
 
-  /* ── Structural colour palette — rich engineering drawing look ── */
-  // RC Slab: warm concrete grey with blue-grey rebar dots
-  const SLAB_BASE  = "#8fa3ad";   // concrete face
-  const SLAB_MID   = "#7b96a0";   // gradient step
-  const SLAB_DARK  = "#3d5a63";   // border / shadow
-  const DOT_CLR    = "#0f2733";   // rebar cross-section
+  /* Structural colour palette */
+  const SLAB_BASE  = "#8fa3ad";
+  const SLAB_DARK  = "#3d5a63";
+  const DOT_CLR    = "#0f2733";
   const DOT_RING   = "#1e4d5f";
-
-  // RC Wall: slightly warmer, distinguish from slab
   const WALL_BASE  = "#a8bfc7";
-  const WALL_MID   = "#90adb8";
   const WALL_DARK  = "#4a6670";
   const HATCH_CLR  = "#3d5a63";
-
-  // Plant room interior: warm off-white — readable against equipment
   const PLANT_BG   = "#fdfcf7";
   const PLANT_BORDER = "#7b96a0";
-
-  // Upper / lower floor spaces
-  const UPPER_BG   = "#dbeafe";   // light blue tint
+  const UPPER_BG   = "#dbeafe";
   const UPPER_STK  = "#93c5fd";
-  const LOWER_BG   = "#dcfce7";   // light green tint
+  const LOWER_BG   = "#dcfce7";
   const LOWER_STK  = "#86efac";
-
-  // DG equipment colours — industrial steel look
-  const CAB_BASE   = "#4a5568";   // dark cabinet body
-  const CAB_PANEL  = "#718096";   // cabinet panel face
-  const CAB_TRIM   = "#2d3748";   // cabinet edge trim
-  const CAB_DOOR   = "#a0aec0";   // door panel (lighter)
-  const FAN_RING   = "#2d4a5a";   // fan housing outer ring
-  const FAN_FACE   = "#3a6070";   // fan blade area
-  const FAN_HUB    = "#1a3040";   // fan centre hub
-  const SHAFT_CLR  = "#4a6670";   // drive shaft
-  const PLINTH_CLR = "#334155";   // base plinth
-  const PLINTH_DRK = "#1e293b";
-
-  // Duct colours — metalised zinc/galv look
-  const DC_EX      = "#b45309";   // exhaust duct — warm amber (hot air)
-  const DC_IN      = "#1d4ed8";   // intake duct — cool blue (fresh air)
-  const DC_BORDER  = "#1e293b";   // duct border
-
-  // Dimension annotations
   const DIM_CLR    = "#6d28d9";
   const DIM_LINE   = "#7c3aed";
 
-  /* ── SVG gradient + filter defs ── */
-  const MK  = `amk-${uid}`;
-  const MKL = `amkl-${uid}`;
-  const GS  = `gs-${uid}`;   // slab gradient
-  const GW  = `gw-${uid}`;   // wall gradient
-  const GC  = `gc-${uid}`;   // cabinet gradient
-  const GF  = `gf-${uid}`;   // fan gradient
-  const GDP = `gdp-${uid}`;  // duct gradient — exhaust
-  const GDI = `gdi-${uid}`;  // duct gradient — intake
-  const FSH = `fsh-${uid}`;  // drop-shadow filter
+  /* Pump-specific colours */
+  const PUMP_BODY  = "#1e40af";   // pump casing — deep blue
+  const PUMP_PANEL = "#3b82f6";   // pump face panel
+  const PUMP_TRIM  = "#1e3a8a";   // pump trim/edge
+  const PUMP_VOLUTE= "#2563eb";   // volute casing
+  const PUMP_SHAFT = "#1d4ed8";   // shaft coupling
+  const PIPE_CLR   = "#374151";   // pipe — dark steel
+  const PIPE_HLT   = "#6b7280";   // pipe highlight
+  const VALVE_CLR  = "#1f2937";   // valve body
+  const BASE_CLR   = "#334155";   // base plate
+  const BASE_DRK   = "#1e293b";
+
+  const MK  = `pmk-${uid}`;
+  const MKL = `pmkl-${uid}`;
+  const GS  = `pgs-${uid}`;
+  const GW  = `pgw-${uid}`;
+  const GP  = `pgp-${uid}`;   // pump gradient
+  const FSH = `pfsh-${uid}`;
 
   const defs = `
-    <!-- Path arrowhead markers -->
     <marker id="${MK}" markerWidth="12" markerHeight="8" refX="10" refY="4" orient="auto">
       <polygon points="0 0,12 4,0 8" fill="${PC}"/>
     </marker>
     <marker id="${MKL}" markerWidth="12" markerHeight="8" refX="2" refY="4" orient="auto">
       <polygon points="12 0,0 4,12 8" fill="${PC}"/>
     </marker>
-
-    <!-- RC Slab gradient -->
     <linearGradient id="${GS}" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%"   stop-color="#c5d5db"/>
       <stop offset="40%"  stop-color="${SLAB_BASE}"/>
       <stop offset="100%" stop-color="${SLAB_DARK}"/>
     </linearGradient>
-
-    <!-- RC Wall gradient -->
     <linearGradient id="${GW}" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%"   stop-color="#c5d5db"/>
       <stop offset="50%"  stop-color="${WALL_BASE}"/>
       <stop offset="100%" stop-color="${WALL_DARK}"/>
     </linearGradient>
-
-    <!-- DG Cabinet gradient -->
-    <linearGradient id="${GC}" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%"   stop-color="#5a6880"/>
-      <stop offset="60%"  stop-color="${CAB_BASE}"/>
-      <stop offset="100%" stop-color="${CAB_TRIM}"/>
-    </linearGradient>
-
-    <!-- Fan housing gradient -->
-    <radialGradient id="${GF}" cx="40%" cy="35%" r="65%">
-      <stop offset="0%"   stop-color="#4d7a90"/>
-      <stop offset="60%"  stop-color="${FAN_FACE}"/>
-      <stop offset="100%" stop-color="${FAN_RING}"/>
-    </radialGradient>
-
-    <!-- Exhaust duct gradient -->
-    <linearGradient id="${GDP}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%"   stop-color="#f59e0b"/>
-      <stop offset="50%"  stop-color="${DC_EX}"/>
-      <stop offset="100%" stop-color="#92400e"/>
-    </linearGradient>
-
-    <!-- Intake duct gradient -->
-    <linearGradient id="${GDI}" x1="0" y1="0" x2="0" y2="1">
+    <radialGradient id="${GP}" cx="40%" cy="35%" r="65%">
       <stop offset="0%"   stop-color="#60a5fa"/>
-      <stop offset="50%"  stop-color="${DC_IN}"/>
-      <stop offset="100%" stop-color="#1e3a8a"/>
-    </linearGradient>
-
-    <!-- Drop shadow filter -->
+      <stop offset="50%"  stop-color="${PUMP_PANEL}"/>
+      <stop offset="100%" stop-color="${PUMP_TRIM}"/>
+    </radialGradient>
     <filter id="${FSH}" x="-10%" y="-10%" width="120%" height="120%">
       <feDropShadow dx="2" dy="3" stdDeviation="3" flood-color="#00000040"/>
     </filter>`;
 
-  /* ═══ HELPERS ═══ */
-
-  /* Rebar dots inside a slab — coloured circles with highlight ring */
+  /* Helpers */
   function slabDots(x,y,w,h){
     const cols=Math.floor(w/28), rows=3;
     const sx=w/(cols+1), sy=h/(rows+1);
@@ -634,19 +626,440 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     return d;
   }
 
-  /* RC Slab — gradient fill + rebar dots + label */
   function drawSlab(x,y,w,h,lbl){
     return `
       <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"
         fill="url(#${GS})" stroke="${SLAB_DARK}" stroke-width="2.5"/>
       ${slabDots(x,y,w,h)}
-      <!-- slab top highlight line -->
       <line x1="${f(x+2)}" y1="${f(y+1.5)}" x2="${f(x+w-2)}" y2="${f(y+1.5)}" stroke="#d0e4ea" stroke-width="1.5" opacity="0.6"/>
       <text x="${f(x+w/2)}" y="${f(y+h/2+5)}" text-anchor="middle" font-size="11" font-weight="bold"
         fill="white" font-family="Arial" letter-spacing="1">${lbl}</text>`;
   }
 
-  /* RC Wall — gradient fill + diagonal hatch + rotated label */
+  function drawWall(x,y,w,h,lbl){
+    const step=14, cid=`pwc${uid}${x|0}`;
+    let ln=`<clipPath id="${cid}"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"/></clipPath>`;
+    ln+=`<g clip-path="url(#${cid})" opacity="0.25">`;
+    for(let i=-h;i<w+h;i+=step){
+      ln+=`<line x1="${f(x+i)}" y1="${f(y)}" x2="${f(x+i+h)}" y2="${f(y+h)}" stroke="${HATCH_CLR}" stroke-width="1.2"/>`;
+      ln+=`<line x1="${f(x+i+h)}" y1="${f(y)}" x2="${f(x+i)}" y2="${f(y+h)}" stroke="${HATCH_CLR}" stroke-width="1.2"/>`;
+    }
+    ln+=`</g>`;
+    return `
+      <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"
+        fill="url(#${GW})" stroke="${WALL_DARK}" stroke-width="2.5"/>
+      ${ln}
+      <line x1="${f(x+1.5)}" y1="${f(y+4)}" x2="${f(x+1.5)}" y2="${f(y+h-4)}" stroke="#d8e8ed" stroke-width="1.5" opacity="0.5"/>
+      <text x="${f(x+w/2)}" y="${f(y+h/2+4)}" text-anchor="middle" font-size="9" font-weight="bold"
+        fill="#2c4a55" font-family="Arial" transform="rotate(-90,${f(x+w/2)},${f(y+h/2)})">${lbl}</text>`;
+  }
+
+  /* Door on right inner wall */
+  function drawDoor(botY, dh){
+    const dw=44, dx=IR-dw/2-2;
+    return `
+      <rect x="${f(dx-4)}" y="${f(botY-dh-5)}" width="${f(dw+10)}" height="${f(dh+5)}"
+        fill="#292524" stroke="#1c1917" stroke-width="2" rx="2"/>
+      <rect x="${f(dx+1)}" y="${f(botY-dh)}" width="${f(dw)}" height="${f(dh)}"
+        fill="#78350f" stroke="#451a03" stroke-width="1.5" rx="1"/>
+      <rect x="${f(dx+5)}" y="${f(botY-dh+5)}" width="${f(dw-10)}" height="${f(dh*0.40)}"
+        fill="#92400e" stroke="#78350f" stroke-width="1" rx="2"/>
+      <rect x="${f(dx+5)}" y="${f(botY-dh*0.52)}" width="${f(dw-10)}" height="${f(dh*0.40)}"
+        fill="#92400e" stroke="#78350f" stroke-width="1" rx="2"/>
+      <circle cx="${f(dx+dw-9)}" cy="${f(botY-dh*0.5)}" r="5" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>
+      <circle cx="${f(dx+dw-9)}" cy="${f(botY-dh*0.5)}" r="2" fill="#fde68a"/>
+      <rect x="${f(IR-18)}" y="${f(botY-dh-20)}" width="38" height="14" fill="#92400e" rx="3"/>
+      <text x="${f(IR)}" y="${f(botY-dh-10)}" text-anchor="middle" font-size="9" fill="white" font-weight="bold" font-family="Arial">DOOR</text>`;
+  }
+
+  /* Pump unit drawing — centred in plant room */
+  function drawPumpSet(){
+    // SOURCE box — centred in plant room, sits on floor
+    const srcW  = 100;
+    const srcH  = 80;
+    const srcX  = IL + (IW - srcW) / 2;   // horizontally centred
+    const srcBY = PB;
+    const srcTY = srcBY - srcH;
+    const srcCX = srcX + srcW / 2;        // 525
+    const srcCY = srcBY - srcH / 2;       // 365
+
+    // Pump body — centred in SOURCE box, circular volute casing
+    const pCX = srcCX;
+    const pCY = srcCY;
+    const pR  = 32;   // pump volute outer radius
+
+    // Suction pipe — enters from left
+    const pipeW = 14;
+    const sucX1 = IL + 10;
+    const sucX2 = pCX - pR - 2;
+    const sucY  = pCY;
+
+    // Discharge pipe — exits to right, then bends up
+    const disX1 = pCX + pR + 2;
+    const disX2 = IR - 10;
+    const disY  = pCY;
+
+    // Base plate
+    const bpX = srcX - 8;
+    const bpY = srcBY - 10;
+    const bpW = srcW + 16;
+    const bpH = 10;
+
+    return `
+      <!-- ══ SOURCE BOX (PUMP) ══ -->
+      <rect x="${f(srcX+2)}" y="${f(srcTY+2)}" width="${f(srcW)}" height="${f(srcH)}" fill="#00000018" rx="3"/>
+      <rect x="${f(srcX)}" y="${f(srcTY)}" width="${f(srcW)}" height="${f(srcH)}"
+        fill="#e2e8f0" stroke="#334155" stroke-width="2.5" rx="3"/>
+      <text x="${f(srcX + srcW/2)}" y="${f(srcTY + srcH/2 + 5)}" text-anchor="middle"
+        font-size="13" fill="#1e293b" font-family="Arial" font-weight="bold" letter-spacing="1">PUMP</text>`;
+  }
+
+  /* Colored arrows */
+  function arrowR(x1,y1,x2,y2,dashed){
+    return `
+      <line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"
+        stroke="${PC}" stroke-width="2" stroke-linecap="round" opacity="0.25"
+        ${dashed?'stroke-dasharray="13,5"':''}/>
+      <line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"
+        stroke="${PC}" stroke-width="5" stroke-linecap="round"
+        ${dashed?'stroke-dasharray="13,5"':''} marker-end="url(#${MK})"/>`;
+  }
+
+  /* Badge label */
+  function badge(cx,cy,txt){
+    const bw = txt.length * 7.8 + 28;
+    return `
+      <rect x="${f(cx-bw/2+2)}" y="${f(cy-11)}" width="${f(bw)}" height="24" fill="#00000030" rx="7"/>
+      <rect x="${f(cx-bw/2)}" y="${f(cy-13)}" width="${f(bw)}" height="24" fill="${PC}" rx="7"/>
+      <rect x="${f(cx-bw/2+2)}" y="${f(cy-11)}" width="${f(bw-4)}" height="10" fill="white" rx="4" opacity="0.15"/>
+      <text x="${f(cx)}" y="${f(cy+5)}" text-anchor="middle" font-size="11" font-weight="bold"
+        fill="white" font-family="Arial" letter-spacing="0.5">${txt}</text>`;
+  }
+
+  /* Receiver */
+  function receiver(cx,cy){
+    const RC = PC;
+    return `
+      <circle cx="${f(cx)}" cy="${f(cy)}" r="22" fill="${RC}" opacity="0.15" stroke="${RC}" stroke-width="2"/>
+      <circle cx="${f(cx)}" cy="${f(cy)}" r="16" fill="white" stroke="${RC}" stroke-width="2.5"/>
+      <text x="${f(cx)}" y="${f(cy+4)}" text-anchor="middle" font-size="8" font-weight="bold"
+        fill="${RC}" font-family="Arial">R</text>
+      <text x="${f(cx)}" y="${f(cy+34)}" text-anchor="middle" font-size="9" font-weight="bold"
+        fill="${RC}" font-family="Arial">Receiver</text>
+      <text x="${f(cx)}" y="${f(cy+46)}" text-anchor="middle" font-size="9"
+        fill="${RC}" font-family="Arial">${dist} m</text>`;
+  }
+
+  /* ═══ ASSEMBLE SVG ═══ */
+  let svg = `<defs>${defs}</defs>
+
+    <rect x="0" y="0" width="${SW}" height="${SH}" fill="#f1f5f9"/>
+    <pattern id="pgrid-${uid}" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#cbd5e1" stroke-width="0.4"/>
+    </pattern>
+    <rect x="0" y="0" width="${SW}" height="${SH}" fill="url(#pgrid-${uid})" opacity="0.5"/>
+
+    <!-- UPPER FLOOR SPACE -->
+    <rect x="${f(IL)}" y="${f(URT)}" width="${f(IW)}" height="${f(TSY-URT)}"
+      fill="${UPPER_BG}" stroke="${UPPER_STK}" stroke-width="1.5" rx="2"/>
+    <pattern id="pup-hatch-${uid}" width="10" height="10" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="10" x2="10" y2="0" stroke="${UPPER_STK}" stroke-width="0.6" opacity="0.4"/>
+    </pattern>
+    <rect x="${f(IL)}" y="${f(URT)}" width="${f(IW)}" height="${f(TSY-URT)}"
+      fill="url(#pup-hatch-${uid})" opacity="0.5"/>
+
+    <!-- LOWER FLOOR SPACE -->
+    <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
+      fill="${LOWER_BG}" stroke="${LOWER_STK}" stroke-width="1.5" rx="2"/>
+    <pattern id="plo-hatch-${uid}" width="10" height="10" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="10" x2="10" y2="0" stroke="${LOWER_STK}" stroke-width="0.6" opacity="0.4"/>
+    </pattern>
+    <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
+      fill="url(#plo-hatch-${uid})" opacity="0.5"/>
+
+    <!-- PLANT ROOM INTERIOR -->
+    <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="${f(PH)}" fill="${PLANT_BG}"/>
+    <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="8" fill="#00000008"/>
+    <rect x="${f(IL)}" y="${f(PB-6)}" width="${f(IW)}" height="6" fill="#00000010"/>
+
+    <!-- CEILING SLAB (RC) -->
+    ${drawSlab(LWX, TSY, RWX-LWX, STHK, "RC CEILING SLAB")}
+
+    <!-- FLOOR SLAB (RC) -->
+    ${drawSlab(LWX, BSY, RWX-LWX, STHK, "RC FLOOR SLAB")}
+
+    <!-- LEFT WALL (RC) -->
+    ${drawWall(LWX, PT, WTHK, PH, "RC WALL")}
+
+    <!-- RIGHT WALL (RC) -->
+    ${drawWall(IR, PT, WTHK, PH, "RC WALL")}
+
+    <!-- Plant room crisp border -->
+    <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="${f(PH)}" fill="none" stroke="${PLANT_BORDER}" stroke-width="2"/>
+
+    <!-- Plant room title tag -->
+    <rect x="${f(IL+8)}" y="${f(PT+5)}" width="210" height="18" fill="#1e3a5f" rx="4" opacity="0.85"/>
+    <text x="${f(IL+16)}" y="${f(PT+17)}" font-size="11" font-weight="bold" fill="#e2e8f0" font-family="Arial" letter-spacing="0.5">PUMP ROOM (Source Room)</text>
+
+    <!-- PUMP SET -->
+    ${drawPumpSet()}
+
+    <!-- DIMENSION ANNOTATIONS -->
+    ${(path==="through_wall"||path==="through_door") ? `
+    <line x1="${f(LWX-22)}" y1="${f(TSY)}" x2="${f(LWX-22)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-28)}" y1="${f(TSY)}" x2="${f(LWX-16)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-28)}" y1="${f(PT)}"  x2="${f(LWX-16)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(LWX-32)}" y="${f(TSY+STHK/2+4)}" text-anchor="end" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${slabMm} mm slab</text>
+    <line x1="${f(LWX-46)}" y1="${f(PT)}" x2="${f(LWX-46)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <line x1="${f(LWX-52)}" y1="${f(PT)}" x2="${f(LWX-40)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(LWX-52)}" y1="${f(PB)}" x2="${f(LWX-40)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(LWX-55)}" y="${f(PT+PH/2+4)}" text-anchor="end" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
+    ` : `
+    <line x1="${f(RWX+22)}" y1="${f(TSY)}" x2="${f(RWX+22)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(RWX+16)}" y1="${f(TSY)}" x2="${f(RWX+28)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(RWX+16)}" y1="${f(PT)}"  x2="${f(RWX+28)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(RWX+32)}" y="${f(TSY+STHK/2+4)}" text-anchor="start" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${slabMm} mm slab</text>
+    <line x1="${f(RWX+56)}" y1="${f(PT)}" x2="${f(RWX+56)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <line x1="${f(RWX+50)}" y1="${f(PT)}" x2="${f(RWX+62)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(RWX+50)}" y1="${f(PB)}" x2="${f(RWX+62)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(RWX+66)}" y="${f(PT+PH/2+4)}" text-anchor="start" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
+    `}
+
+    <!-- Room width dimension -->
+    <line x1="${f(IL)}" y1="${f(TSY-16)}" x2="${f(IR)}" y2="${f(TSY-16)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <line x1="${f(IL)}" y1="${f(TSY-22)}" x2="${f(IL)}" y2="${f(TSY-10)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <line x1="${f(IR)}" y1="${f(TSY-22)}" x2="${f(IR)}" y2="${f(TSY-10)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
+    <text x="${f(IL+IW/2)}" y="${f(TSY-19)}" text-anchor="middle" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">L=${L} m</text>
+    `;
+
+  /* PATH-SPECIFIC: arrows + badge + receiver */
+  let arrowsSvg = "", badgesSvg = "";
+
+  // Source box coordinates
+  const srcCX = IL + IW / 2;    // 525
+  const srcRX = IL + IW / 2 + 50; // 575 (right edge of 100-wide box)
+  const srcCY = PB - 40;        // 365 (centre Y of 80-tall box)
+  const srcTY = PB - 80;        // 325 (top of box)
+  const srcBY2 = PB;             // 405 (bottom of box)
+
+  if(path === "through_door"){
+    arrowsSvg += drawDoor(PB, PH * 0.65);
+    arrowsSvg += arrowR(srcRX, srcCY, RWX + 18, srcCY, false);
+    badgesSvg += badge(RWX + 90, srcCY - 38, "THROUGH DOOR");
+    badgesSvg += receiver(RWX + 90, srcCY + 22);
+
+  } else if(path === "through_wall"){
+    arrowsSvg += arrowR(srcRX, srcCY, RWX + 18, srcCY, true);
+    arrowsSvg += `<rect x="${f(IR)}" y="${f(PT+PH*0.28)}" width="${f(WTHK)}" height="${f(PH*0.38)}" fill="${PC}" opacity="0.2" rx="2"/>`;
+    badgesSvg += badge(RWX + 90, srcCY - 38, "THROUGH WALL");
+    badgesSvg += receiver(RWX + 90, srcCY + 22);
+
+  } else if(path === "through_ceiling_above"){
+    arrowsSvg += arrowR(srcCX, srcTY, srcCX, TSY, false);
+    arrowsSvg += `<rect x="${f(srcCX-24)}" y="${f(TSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    badgesSvg += badge(srcCX + 68, TSY - 62, "THROUGH CEILING ABOVE");
+    badgesSvg += receiver(srcCX + 68, TSY - 22);
+
+  } else if(path === "through_ceiling_below"){
+    arrowsSvg += arrowR(srcCX, srcBY2, srcCX, BSY + STHK, false);
+    arrowsSvg += `<rect x="${f(srcCX-24)}" y="${f(BSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    badgesSvg += receiver(srcCX + 68, BSY + STHK + 22);
+    badgesSvg += badge(srcCX + 68, BSY + STHK + 62, "THROUGH CEILING BELOW");
+  }
+
+  const pSvg = arrowsSvg + badgesSvg;
+
+  /* Legend bar */
+  const LY = SH - 22;
+  const legend = `
+    <rect x="1" y="${f(LY-18)}" width="${SW-2}" height="30" fill="#1e293b" rx="0"/>
+    <rect x="1" y="${f(LY-18)}" width="${SW-2}" height="4"  fill="#334155" rx="0"/>
+    <rect x="12" y="${f(LY-11)}" width="22" height="13" fill="url(#${GS})" stroke="${SLAB_DARK}" stroke-width="1" rx="2"/>
+    <circle cx="19" cy="${f(LY-5)}" r="3" fill="${DOT_CLR}"/>
+    <circle cx="27" cy="${f(LY-5)}" r="3" fill="${DOT_CLR}"/>
+    <text x="38" y="${f(LY+3)}" font-size="10" fill="#cbd5e1" font-weight="bold" font-family="Arial">RC Slab/Wall</text>
+    <rect x="140" y="${f(LY-11)}" width="22" height="13" fill="${PLANT_BG}" stroke="#78909c" stroke-width="1" rx="2"/>
+    <text x="166" y="${f(LY+3)}" font-size="10" fill="#cbd5e1" font-weight="bold" font-family="Arial">Pump Room</text>
+    <rect x="260" y="${f(LY-11)}" width="22" height="13" fill="#e2e8f0" stroke="#334155" stroke-width="1.5" rx="2"/>
+    <text x="286" y="${f(LY+3)}" font-size="10" fill="#e2e8f0" font-weight="bold" font-family="Arial">Pump (Source)</text>
+    <line x1="510" y1="${f(LY-5)}" x2="535" y2="${f(LY-5)}" stroke="${PC}" stroke-width="6" stroke-linecap="round"/>
+    <polygon points="535,${f(LY-10)} 547,${f(LY-5)} 535,${f(LY)}" fill="${PC}"/>
+    <text x="552" y="${f(LY+3)}" font-size="10" fill="${PC}" font-weight="bold" font-family="Arial">Path: ${pathLabel}</text>
+    <text x="${SW-10}" y="${f(LY+3)}" text-anchor="end" font-size="9" fill="#94a3b8" font-family="Arial">${L}×${W}×${Ht} m  |  Rcvr ${dist} m</text>`;
+
+  svg += pSvg + legend;
+
+  return `
+<div style="margin:10px 0 20px;page-break-inside:avoid;overflow:hidden">
+  <div style="font-family:'Times New Roman',serif;font-size:9.5pt;font-weight:bold;color:#1e3a5f;
+              margin-bottom:6px;text-align:center;letter-spacing:0.06em;text-transform:uppercase">
+    Fig. 2 &mdash; Space Geometry &amp; Sound Transmission Path &nbsp;&bull;&nbsp; ${pathLabel}
+  </div>
+  <svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH}"
+       viewBox="0 0 ${SW} ${SH}" overflow="hidden"
+       style="max-width:100%;height:auto;display:block;margin:0 auto;
+              border:2px solid #334155;border-radius:6px;
+              box-shadow:0 4px 16px rgba(0,0,0,0.18);background:#f1f5f9">
+    ${svg}
+  </svg>
+</div>`;
+}
+
+/**
+ * buildGeometricDiagram — dispatches to DG or Pump diagram based on equipmentType.
+ * DG diagram: Cutaway building cross-section with DG set + ducts + louvres.
+ * Pump diagram: Pump room cross-section with pump unit + pipework.
+ */
+function buildGeometricDiagram(form, path, pathLabel, diagramId){
+  const equipType = (form && form.equipmentType) || "DG";
+  if(equipType === "Pump"){
+    return buildPumpGeometricDiagram(form, path, pathLabel, diagramId);
+  }
+
+  /* ════ DG DIAGRAM (original — unchanged) ════ */
+  const rm   = form.room           || {};
+  const de   = form.distanceEffect || {};
+  const isDuct = DUCT_PATHS.includes(path);
+  const L   = Number(rm.length_m)  || 6;
+  const W   = Number(rm.width_m)   || 4;
+  const Ht  = Number(rm.height_m)  || 3;
+  const dist = Number(rm.distance_m) || Number(de.distance_m) || 1;
+  const slabMm = Number(rm.slab_mm) || 460;
+  const uid = diagramId||"g0";
+  function f(n){ return (+n).toFixed(1); }
+
+  const SW = 1100, SH = 600;
+  const LWX  = 220;
+  const RWX  = 830;
+  const WTHK = 36;
+  const STHK = 46;
+  const IL   = LWX + WTHK;
+  const IR   = RWX - WTHK;
+  const IW   = IR - IL;
+  const PT   = 170;
+  const PB   = 405;
+  const PH   = PB - PT;
+  const TSY  = PT - STHK;
+  const BSY  = PB;
+  const URT  = 20;
+  const LRB  = SH - 24;
+
+  const PC_MAP = {
+    exhaust:               "#e53e3e",
+    intake:                "#3182ce",
+    through_door:          "#d97706",
+    through_wall:          "#16a34a",
+    through_ceiling_above: "#7c3aed",
+    through_ceiling_below: "#0891b2",
+  };
+  const PC = PC_MAP[path] || "#6366f1";
+
+  const SLAB_BASE  = "#8fa3ad";
+  const SLAB_MID   = "#7b96a0";
+  const SLAB_DARK  = "#3d5a63";
+  const DOT_CLR    = "#0f2733";
+  const DOT_RING   = "#1e4d5f";
+  const WALL_BASE  = "#a8bfc7";
+  const WALL_MID   = "#90adb8";
+  const WALL_DARK  = "#4a6670";
+  const HATCH_CLR  = "#3d5a63";
+  const PLANT_BG   = "#fdfcf7";
+  const PLANT_BORDER = "#7b96a0";
+  const UPPER_BG   = "#dbeafe";
+  const UPPER_STK  = "#93c5fd";
+  const LOWER_BG   = "#dcfce7";
+  const LOWER_STK  = "#86efac";
+  const CAB_BASE   = "#4a5568";
+  const CAB_PANEL  = "#718096";
+  const CAB_TRIM   = "#2d3748";
+  const CAB_DOOR   = "#a0aec0";
+  const FAN_RING   = "#2d4a5a";
+  const FAN_FACE   = "#3a6070";
+  const FAN_HUB    = "#1a3040";
+  const SHAFT_CLR  = "#4a6670";
+  const PLINTH_CLR = "#334155";
+  const PLINTH_DRK = "#1e293b";
+  const DC_EX      = "#b45309";
+  const DC_IN      = "#1d4ed8";
+  const DC_BORDER  = "#1e293b";
+  const DIM_CLR    = "#6d28d9";
+  const DIM_LINE   = "#7c3aed";
+
+  const MK  = `amk-${uid}`;
+  const MKL = `amkl-${uid}`;
+  const GS  = `gs-${uid}`;
+  const GW  = `gw-${uid}`;
+  const GC  = `gc-${uid}`;
+  const GF  = `gf-${uid}`;
+  const GDP = `gdp-${uid}`;
+  const GDI = `gdi-${uid}`;
+  const FSH = `fsh-${uid}`;
+
+  const defs = `
+    <marker id="${MK}" markerWidth="12" markerHeight="8" refX="10" refY="4" orient="auto">
+      <polygon points="0 0,12 4,0 8" fill="${PC}"/>
+    </marker>
+    <marker id="${MKL}" markerWidth="12" markerHeight="8" refX="2" refY="4" orient="auto">
+      <polygon points="12 0,0 4,12 8" fill="${PC}"/>
+    </marker>
+    <linearGradient id="${GS}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#c5d5db"/>
+      <stop offset="40%"  stop-color="${SLAB_BASE}"/>
+      <stop offset="100%" stop-color="${SLAB_DARK}"/>
+    </linearGradient>
+    <linearGradient id="${GW}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%"   stop-color="#c5d5db"/>
+      <stop offset="50%"  stop-color="${WALL_BASE}"/>
+      <stop offset="100%" stop-color="${WALL_DARK}"/>
+    </linearGradient>
+    <linearGradient id="${GC}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%"   stop-color="#5a6880"/>
+      <stop offset="60%"  stop-color="${CAB_BASE}"/>
+      <stop offset="100%" stop-color="${CAB_TRIM}"/>
+    </linearGradient>
+    <radialGradient id="${GF}" cx="40%" cy="35%" r="65%">
+      <stop offset="0%"   stop-color="#4d7a90"/>
+      <stop offset="60%"  stop-color="${FAN_FACE}"/>
+      <stop offset="100%" stop-color="${FAN_RING}"/>
+    </radialGradient>
+    <linearGradient id="${GDP}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#f59e0b"/>
+      <stop offset="50%"  stop-color="${DC_EX}"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+    <linearGradient id="${GDI}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#60a5fa"/>
+      <stop offset="50%"  stop-color="${DC_IN}"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+    <filter id="${FSH}" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="2" dy="3" stdDeviation="3" flood-color="#00000040"/>
+    </filter>`;
+
+  function slabDots(x,y,w,h){
+    const cols=Math.floor(w/28), rows=3;
+    const sx=w/(cols+1), sy=h/(rows+1);
+    let d="";
+    for(let r=1;r<=rows;r++)
+      for(let c=1;c<=cols;c++){
+        const cx2=f(x+c*sx), cy2=f(y+r*sy);
+        d+=`<circle cx="${cx2}" cy="${cy2}" r="5" fill="${DOT_RING}"/>`;
+        d+=`<circle cx="${cx2}" cy="${cy2}" r="3.5" fill="${DOT_CLR}"/>`;
+        d+=`<circle cx="${f(x+c*sx-1.2)}" cy="${f(y+r*sy-1.2)}" r="1.2" fill="#3a7a94" opacity="0.5"/>`;
+      }
+    return d;
+  }
+
+  function drawSlab(x,y,w,h,lbl){
+    return `
+      <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"
+        fill="url(#${GS})" stroke="${SLAB_DARK}" stroke-width="2.5"/>
+      ${slabDots(x,y,w,h)}
+      <line x1="${f(x+2)}" y1="${f(y+1.5)}" x2="${f(x+w-2)}" y2="${f(y+1.5)}" stroke="#d0e4ea" stroke-width="1.5" opacity="0.6"/>
+      <text x="${f(x+w/2)}" y="${f(y+h/2+5)}" text-anchor="middle" font-size="11" font-weight="bold"
+        fill="white" font-family="Arial" letter-spacing="1">${lbl}</text>`;
+  }
+
   function drawWall(x,y,w,h,lbl){
     const step=14, cid=`wc${uid}${x|0}`;
     let ln=`<clipPath id="${cid}"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"/></clipPath>`;
@@ -660,13 +1073,11 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
       <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"
         fill="url(#${GW})" stroke="${WALL_DARK}" stroke-width="2.5"/>
       ${ln}
-      <!-- edge highlight -->
       <line x1="${f(x+1.5)}" y1="${f(y+4)}" x2="${f(x+1.5)}" y2="${f(y+h-4)}" stroke="#d8e8ed" stroke-width="1.5" opacity="0.5"/>
       <text x="${f(x+w/2)}" y="${f(y+h/2+4)}" text-anchor="middle" font-size="9" font-weight="bold"
         fill="#2c4a55" font-family="Arial" transform="rotate(-90,${f(x+w/2)},${f(y+h/2)})">${lbl}</text>`;
   }
 
-  /* Louvre grille — angled aluminium slats with shadow effect */
   function drawLouvre(x,y,w,h,isExhaust){
     const nSlats=8;
     const slH=(h-10)/nSlats - 1.5;
@@ -676,68 +1087,52 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     let sl="";
     for(let i=0;i<nSlats;i++){
       const sy2=y+6+i*(h-10)/nSlats;
-      // Slanted slat (angled blade look)
       sl+=`<rect x="${f(x+3)}" y="${f(sy2)}" width="${f(w-6)}" height="${f(slH)}"
         fill="${slColor}" stroke="${slStroke}" stroke-width="0.7" rx="1" opacity="0.9"/>`;
-      // Slat shadow line
       sl+=`<line x1="${f(x+3)}" y1="${f(sy2+slH)}" x2="${f(x+w-3)}" y2="${f(sy2+slH)}" stroke="${slStroke}" stroke-width="0.5" opacity="0.4"/>`;
     }
     return `
-      <!-- Louvre outer frame -->
       <rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${frameColor}" stroke="#0f172a" stroke-width="2" rx="3"/>
-      <!-- Inner shadow -->
       <rect x="${f(x+2)}" y="${f(y+2)}" width="${f(w-4)}" height="${f(h-4)}" fill="none" stroke="#00000030" stroke-width="2" rx="2"/>
       ${sl}
-      <!-- Louvre label -->
       <text x="${f(x+w/2)}" y="${f(y-5)}" text-anchor="middle" font-size="8" font-weight="bold"
         fill="${isExhaust?'#b45309':'#1d4ed8'}" font-family="Arial">${isExhaust?'EXH':'INT'}</text>`;
   }
 
-  /* SOURCE box + ducts + louvres */
   function drawDGSet(){
-    // SOURCE box — centred in plant room, sits on floor
     const srcW  = 100;
     const srcH  = 80;
-    const srcX  = IL + (IW - srcW) / 2;   // horizontally centred
-    const srcBY = PB;                       // sits on floor slab inner face
+    const srcX  = IL + (IW - srcW) / 2;
+    const srcBY = PB;
     const srcTY = srcBY - srcH;
-
-    // Duct height
     const dH = 26;
     const louvH = 42;
-
-    // ── Intake duct: short stub at top of room, NOT connected to SOURCE box ──
-    const inExitY  = PT + PH * 0.18;    // near top of plant room
-    const inDH     = 16;                 // thin
+    const inExitY  = PT + PH * 0.18;
+    const inDH     = 16;
     const inRunY   = inExitY - inDH / 2;
-    const inDuctLen = 80;                // short stub only
+    const inDuctLen = 80;
     const inLouvH  = 28;
-
-    // ── Exhaust duct: connects SOURCE box left face to left wall louvre ──
-    const exExitY    = srcTY + srcH * 0.5;  // mid-height of source box
+    const exExitY    = srcTY + srcH * 0.5;
     const exDH       = 24;
     const exRunY     = exExitY - exDH / 2;
-    const exDuctStart = srcX;               // flush with source box left edge
+    const exDuctStart = srcX;
     const exLouvH    = 36;
 
     return `
-      <!-- ══ INTAKE DUCT (blue) — short stub at top, free end, NOT connected to source ══ -->
+      <!-- INTAKE DUCT (blue) -->
       <rect x="${f(IL)}" y="${f(inRunY)}" width="${f(inDuctLen)}" height="${f(inDH)}"
         fill="url(#${GDI})" stroke="${DC_BORDER}" stroke-width="1.4"/>
       <line x1="${f(IL+3)}" y1="${f(inRunY+2)}" x2="${f(IL+inDuctLen-4)}" y2="${f(inRunY+2)}" stroke="#bfdbfe" stroke-width="0.8" opacity="0.55"/>
-      <!-- Open end cap -->
       <rect x="${f(IL+inDuctLen)}" y="${f(inRunY-2)}" width="6" height="${f(inDH+4)}" fill="#1e3a5f" stroke="#0f172a" stroke-width="1" rx="1"/>
-      <!-- Intake louvre — left wall top -->
       ${drawLouvre(LWX - 3, inExitY - inLouvH/2, WTHK + 3, inLouvH, false)}
 
-      <!-- ══ EXHAUST DUCT (amber) — connects SOURCE box to left wall louvre ══ -->
+      <!-- EXHAUST DUCT (amber) -->
       <rect x="${f(IL)}" y="${f(exRunY)}" width="${f(exDuctStart - IL)}" height="${f(exDH)}"
         fill="url(#${GDP})" stroke="${DC_BORDER}" stroke-width="1.8"/>
       <line x1="${f(IL+3)}" y1="${f(exRunY+2)}" x2="${f(exDuctStart-3)}" y2="${f(exRunY+2)}" stroke="#fde68a" stroke-width="1" opacity="0.55"/>
-      <!-- Exhaust louvre — left wall mid -->
       ${drawLouvre(LWX - 3, exExitY - exLouvH/2, WTHK + 3, exLouvH, true)}
 
-      <!-- ══ SOURCE BOX ══ -->
+      <!-- SOURCE BOX -->
       <rect x="${f(srcX+2)}" y="${f(srcTY+2)}" width="${f(srcW)}" height="${f(srcH)}" fill="#00000018" rx="3"/>
       <rect x="${f(srcX)}" y="${f(srcTY)}" width="${f(srcW)}" height="${f(srcH)}"
         fill="#e2e8f0" stroke="#334155" stroke-width="2.5" rx="3"/>
@@ -745,31 +1140,23 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
         font-size="13" fill="#1e293b" font-family="Arial" font-weight="bold" letter-spacing="1">SOURCE</text>`;
   }
 
-  /* Door on right inner wall */
   function drawDoor(botY, dh){
     const dw=44, dx=IR-dw/2-2;
     return `
-      <!-- Door frame (steel) -->
       <rect x="${f(dx-4)}" y="${f(botY-dh-5)}" width="${f(dw+10)}" height="${f(dh+5)}"
         fill="#292524" stroke="#1c1917" stroke-width="2" rx="2"/>
-      <!-- Door leaf -->
       <rect x="${f(dx+1)}" y="${f(botY-dh)}" width="${f(dw)}" height="${f(dh)}"
         fill="#78350f" stroke="#451a03" stroke-width="1.5" rx="1"/>
-      <!-- Door panel top -->
       <rect x="${f(dx+5)}" y="${f(botY-dh+5)}" width="${f(dw-10)}" height="${f(dh*0.40)}"
         fill="#92400e" stroke="#78350f" stroke-width="1" rx="2"/>
-      <!-- Door panel bottom -->
       <rect x="${f(dx+5)}" y="${f(botY-dh*0.52)}" width="${f(dw-10)}" height="${f(dh*0.40)}"
         fill="#92400e" stroke="#78350f" stroke-width="1" rx="2"/>
-      <!-- Door handle -->
       <circle cx="${f(dx+dw-9)}" cy="${f(botY-dh*0.5)}" r="5" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>
       <circle cx="${f(dx+dw-9)}" cy="${f(botY-dh*0.5)}" r="2" fill="#fde68a"/>
-      <!-- DOOR label above -->
       <rect x="${f(IR-18)}" y="${f(botY-dh-20)}" width="38" height="14" fill="#92400e" rx="3"/>
       <text x="${f(IR)}" y="${f(botY-dh-10)}" text-anchor="middle" font-size="9" fill="white" font-weight="bold" font-family="Arial">DOOR</text>`;
   }
 
-  /* Colored arrows — slimmer so badges stay visible */
   function arrowR(x1,y1,x2,y2,dashed){
     return `
       <line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"
@@ -787,7 +1174,6 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
         stroke="${PC}" stroke-width="5" stroke-linecap="round" marker-end="url(#${MKL})"/>`;
   }
 
-  /* Badge label — pill shape with shadow */
   function badge(cx,cy,txt){
     const bw = txt.length * 7.8 + 28;
     return `
@@ -798,46 +1184,37 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
         fill="white" font-family="Arial" letter-spacing="0.5">${txt}</text>`;
   }
 
-  /* Receiver — simple circle with label */
   function receiver(cx,cy){
     const RC = PC;
     return `
-      <!-- Receiver circle -->
       <circle cx="${f(cx)}" cy="${f(cy)}" r="22" fill="${RC}" opacity="0.15" stroke="${RC}" stroke-width="2"/>
       <circle cx="${f(cx)}" cy="${f(cy)}" r="16" fill="white" stroke="${RC}" stroke-width="2.5"/>
       <text x="${f(cx)}" y="${f(cy+4)}" text-anchor="middle" font-size="8" font-weight="bold"
         fill="${RC}" font-family="Arial">R</text>
-      <!-- Label below -->
       <text x="${f(cx)}" y="${f(cy+34)}" text-anchor="middle" font-size="9" font-weight="bold"
         fill="${RC}" font-family="Arial">Receiver</text>
       <text x="${f(cx)}" y="${f(cy+46)}" text-anchor="middle" font-size="9"
         fill="${RC}" font-family="Arial">${dist} m</text>`;
   }
 
-  /* ═══ ASSEMBLE SVG ═══ */
-
   let svg = `<defs>${defs}</defs>
 
-    <!-- ── Soft blueprint-style background ── -->
     <rect x="0" y="0" width="${SW}" height="${SH}" fill="#f1f5f9"/>
-    <!-- Subtle grid pattern for professional look -->
     <pattern id="grid-${uid}" width="20" height="20" patternUnits="userSpaceOnUse">
       <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#cbd5e1" stroke-width="0.4"/>
     </pattern>
     <rect x="0" y="0" width="${SW}" height="${SH}" fill="url(#grid-${uid})" opacity="0.5"/>
 
-    <!-- ── UPPER FLOOR SPACE ── -->
+    <!-- UPPER FLOOR SPACE -->
     <rect x="${f(IL)}" y="${f(URT)}" width="${f(IW)}" height="${f(TSY-URT)}"
       fill="${UPPER_BG}" stroke="${UPPER_STK}" stroke-width="1.5" rx="2"/>
-    <!-- Upper space diagonal hatch to show it's an adjacent room -->
     <pattern id="up-hatch-${uid}" width="10" height="10" patternUnits="userSpaceOnUse">
       <line x1="0" y1="10" x2="10" y2="0" stroke="${UPPER_STK}" stroke-width="0.6" opacity="0.4"/>
     </pattern>
     <rect x="${f(IL)}" y="${f(URT)}" width="${f(IW)}" height="${f(TSY-URT)}"
       fill="url(#up-hatch-${uid})" opacity="0.5"/>
-    <!-- UPPER FLOOR SPACE label removed — badge shows path name instead -->
 
-    <!-- ── LOWER FLOOR SPACE ── -->
+    <!-- LOWER FLOOR SPACE -->
     <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
       fill="${LOWER_BG}" stroke="${LOWER_STK}" stroke-width="1.5" rx="2"/>
     <pattern id="lo-hatch-${uid}" width="10" height="10" patternUnits="userSpaceOnUse">
@@ -845,24 +1222,22 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     </pattern>
     <rect x="${f(IL)}" y="${f(BSY+STHK)}" width="${f(IW)}" height="${f(LRB-BSY-STHK)}"
       fill="url(#lo-hatch-${uid})" opacity="0.5"/>
-    <!-- LOWER FLOOR SPACE label removed — badge shows path name instead -->
 
-    <!-- ── PLANT ROOM INTERIOR ── -->
+    <!-- PLANT ROOM INTERIOR -->
     <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="${f(PH)}" fill="${PLANT_BG}"/>
-    <!-- Inner ambient shadow -->
     <rect x="${f(IL)}" y="${f(PT)}" width="${f(IW)}" height="8" fill="#00000008"/>
     <rect x="${f(IL)}" y="${f(PB-6)}" width="${f(IW)}" height="6" fill="#00000010"/>
 
-    <!-- ── CEILING SLAB (RC) ── -->
+    <!-- CEILING SLAB (RC) -->
     ${drawSlab(LWX, TSY, RWX-LWX, STHK, "RC CEILING SLAB")}
 
-    <!-- ── FLOOR SLAB (RC) ── -->
+    <!-- FLOOR SLAB (RC) -->
     ${drawSlab(LWX, BSY, RWX-LWX, STHK, "RC FLOOR SLAB")}
 
-    <!-- ── LEFT WALL (RC) ── -->
+    <!-- LEFT WALL (RC) -->
     ${drawWall(LWX, PT, WTHK, PH, "RC WALL")}
 
-    <!-- ── RIGHT WALL (RC) ── -->
+    <!-- RIGHT WALL (RC) -->
     ${drawWall(IR, PT, WTHK, PH, "RC WALL")}
 
     <!-- Plant room crisp border -->
@@ -872,35 +1247,31 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     <rect x="${f(IL+8)}" y="${f(PT+5)}" width="210" height="18" fill="#1e3a5f" rx="4" opacity="0.85"/>
     <text x="${f(IL+16)}" y="${f(PT+17)}" font-size="11" font-weight="bold" fill="#e2e8f0" font-family="Arial" letter-spacing="0.5">PLANT ROOM (Source Room)</text>
 
-    <!-- ── DG SET + Ducts + Louvres ── -->
+    <!-- DG SET + Ducts + Louvres -->
     ${drawDGSet()}
 
-    <!-- ── DIMENSION ANNOTATIONS — LEFT side for through_wall/through_door, RIGHT side for all others ── -->
+    <!-- DIMENSION ANNOTATIONS -->
     ${(path==="through_wall"||path==="through_door") ? `
-    <!-- Slab bracket — LEFT side (right side occupied by badge/receiver) -->
     <line x1="${f(LWX-22)}" y1="${f(TSY)}" x2="${f(LWX-22)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
     <line x1="${f(LWX-28)}" y1="${f(TSY)}" x2="${f(LWX-16)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
     <line x1="${f(LWX-28)}" y1="${f(PT)}"  x2="${f(LWX-16)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
     <text x="${f(LWX-32)}" y="${f(TSY+STHK/2+4)}" text-anchor="end" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${slabMm} mm slab</text>
-    <!-- H= dimension — LEFT side -->
     <line x1="${f(LWX-46)}" y1="${f(PT)}" x2="${f(LWX-46)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
     <line x1="${f(LWX-52)}" y1="${f(PT)}" x2="${f(LWX-40)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
     <line x1="${f(LWX-52)}" y1="${f(PB)}" x2="${f(LWX-40)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
     <text x="${f(LWX-55)}" y="${f(PT+PH/2+4)}" text-anchor="end" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
     ` : `
-    <!-- Slab bracket — RIGHT side (left side occupied by badge/receiver for exhaust/intake) -->
     <line x1="${f(RWX+22)}" y1="${f(TSY)}" x2="${f(RWX+22)}" y2="${f(PT)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
     <line x1="${f(RWX+16)}" y1="${f(TSY)}" x2="${f(RWX+28)}" y2="${f(TSY)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
     <line x1="${f(RWX+16)}" y1="${f(PT)}"  x2="${f(RWX+28)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
     <text x="${f(RWX+32)}" y="${f(TSY+STHK/2+4)}" text-anchor="start" font-size="10" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">${slabMm} mm slab</text>
-    <!-- H= dimension — RIGHT side -->
     <line x1="${f(RWX+56)}" y1="${f(PT)}" x2="${f(RWX+56)}" y2="${f(PB)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
     <line x1="${f(RWX+50)}" y1="${f(PT)}" x2="${f(RWX+62)}" y2="${f(PT)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
     <line x1="${f(RWX+50)}" y1="${f(PB)}" x2="${f(RWX+62)}" y2="${f(PB)}"  stroke="${DIM_LINE}" stroke-width="1.5"/>
     <text x="${f(RWX+66)}" y="${f(PT+PH/2+4)}" text-anchor="start" font-size="11" fill="${DIM_CLR}" font-weight="bold" font-family="Arial">H=${Ht} m</text>
     `}
 
-    <!-- Room width dimension (above ceiling slab) -->
+    <!-- Room width dimension -->
     <line x1="${f(IL)}" y1="${f(TSY-16)}" x2="${f(IR)}" y2="${f(TSY-16)}" stroke="${DIM_LINE}" stroke-width="1.5" stroke-dasharray="5,3"/>
     <line x1="${f(IL)}" y1="${f(TSY-22)}" x2="${f(IL)}" y2="${f(TSY-10)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
     <line x1="${f(IR)}" y1="${f(TSY-22)}" x2="${f(IR)}" y2="${f(TSY-10)}" stroke="${DIM_LINE}" stroke-width="1.5"/>
@@ -908,48 +1279,25 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
 
     `;
 
-  /* ═══ PATH-SPECIFIC: arrows + badge + receiver ═══
-   *
-   *  EXHAUST         → arrow goes LEFT out of left wall (upper louvre)
-   *                    badge + receiver outside LEFT wall
-   *  INTAKE          → arrow goes RIGHT into left wall (lower louvre)
-   *                    badge + receiver outside LEFT wall
-   *  THROUGH_WALL    → arrow goes RIGHT out of right wall
-   *                    badge + receiver outside RIGHT wall
-   *  THROUGH_DOOR    → arrow goes RIGHT out through door in right wall
-   *                    badge + receiver outside RIGHT wall
-   *  THROUGH_CEILING_ABOVE → arrow goes UP through ceiling slab
-   *                    badge + receiver in UPPER floor space
-   *  THROUGH_CEILING_BELOW → arrow goes DOWN through floor slab
-   *                    badge + receiver in LOWER floor space
-   */
   let pSvg = "";
 
-  // Louvre Y positions — intake is a short top stub, exhaust connects to source box mid
-  const inLouvCY = PT + PH * 0.18;        // intake top stub louvre
-  const exLouvCY = (PB - 80) + 80 * 0.5; // exhaust = source box mid-height ≈ 365
+  const inLouvCY = PT + PH * 0.18;
+  const exLouvCY = (PB - 80) + 80 * 0.5;
 
-  // Outside-left badge/receiver positions
-  // Badge is ABOVE the arrow, receiver is BELOW badge, all in left zone (0–LWX)
-  const LBX = LWX - 90;    // badge centre X (fits in 90px left of wall)
-
-  // Outside-right badge/receiver positions
+  const LBX = LWX - 90;
   const RBX = RWX + 110;
   const RRX = RWX + 220;
 
-  // Collect arrows and badges separately — badges drawn last so always on top
   let arrowsSvg = "", badgesSvg = "";
 
   if(path === "exhaust"){
-    const arrY = exLouvCY;   // lower louvre
-    // FIX: arrow points OUTWARD (left, away from building) — arrowhead at far-left end
+    const arrY = exLouvCY;
     arrowsSvg += arrowR(LWX - 6, arrY, LWX - 160, arrY);
     badgesSvg += badge(LBX, arrY - 46, "EXHAUST");
-    // FIX: receiver placed below badge with extra gap so it doesn't mix with slab annotation
     badgesSvg += receiver(LBX, arrY + 56);
 
   } else if(path === "intake"){
-    const arrY = inLouvCY;   // upper louvre
+    const arrY = inLouvCY;
     arrowsSvg += arrowR(LWX - 80, arrY, LWX - 4, arrY, false);
     badgesSvg += badge(LBX, arrY - 46, "INTAKE");
     badgesSvg += receiver(LBX, arrY + 36);
@@ -957,76 +1305,58 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
   } else if(path === "through_door"){
     const dh = PH * 0.65;
     arrowsSvg += drawDoor(PB, dh);
-    const arrY = PT + PH * 0.52;
-    // Short arrow — just indicating direction through door, not scaled to distance
-    arrowsSvg += arrowR(IL + IW*0.55, arrY, RWX + 18, arrY, false);
-    // Badge and receiver close together just outside the right wall
-    badgesSvg += badge(RWX + 90, arrY - 38, "THROUGH DOOR");
-    badgesSvg += receiver(RWX + 90, arrY + 22);
+    const srcCX = IL + (IW - 100) / 2 + 50;
+    const srcRX = IL + (IW - 100) / 2 + 100;
+    const srcCY = PB - 40;
+    arrowsSvg += arrowR(srcRX, srcCY, RWX + 18, srcCY, false);
+    badgesSvg += badge(RWX + 90, srcCY - 38, "THROUGH DOOR");
+    badgesSvg += receiver(RWX + 90, srcCY + 22);
 
   } else if(path === "through_wall"){
-    const arrY = PT + PH * 0.46;
-    // Short arrow — just indicating direction through wall, not scaled to distance
-    arrowsSvg += arrowR(IL + IW*0.1, arrY, RWX + 18, arrY, true);
+    const srcRX = IL + (IW - 100) / 2 + 100;
+    const srcCY = PB - 40;
+    arrowsSvg += arrowR(srcRX, srcCY, RWX + 18, srcCY, true);
     arrowsSvg += `<rect x="${f(IR)}" y="${f(PT+PH*0.28)}" width="${f(WTHK)}" height="${f(PH*0.38)}" fill="${PC}" opacity="0.2" rx="2"/>`;
-    // Badge and receiver close together just outside the right wall
-    badgesSvg += badge(RWX + 90, arrY - 38, "THROUGH WALL");
-    badgesSvg += receiver(RWX + 90, arrY + 22);
+    badgesSvg += badge(RWX + 90, srcCY - 38, "THROUGH WALL");
+    badgesSvg += receiver(RWX + 90, srcCY + 22);
 
   } else if(path === "through_ceiling_above"){
-    // Arrow in left-centre of room
-    const arrX = IL + IW * 0.35;
-    arrowsSvg += arrowR(arrX, PT + PH*0.65, arrX, TSY, false);
-    arrowsSvg += `<rect x="${f(arrX-24)}" y="${f(TSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
-    // Badge+receiver RIGHT beside arrow tip in upper space — just above slab top (TSY=124)
-    // Upper space URT=20 to TSY=124. Badge at TSY-62, receiver at TSY-22 — both above slab, next to arrow
-    badgesSvg += badge(arrX + 68, TSY - 62, "THROUGH CEILING ABOVE");
-    badgesSvg += receiver(arrX + 68, TSY - 22);
+    const srcCX = IL + (IW - 100) / 2 + 50;
+    const srcTY = PB - 80;
+    arrowsSvg += arrowR(srcCX, srcTY, srcCX, TSY, false);
+    arrowsSvg += `<rect x="${f(srcCX-24)}" y="${f(TSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    badgesSvg += badge(srcCX + 68, TSY - 62, "THROUGH CEILING ABOVE");
+    badgesSvg += receiver(srcCX + 68, TSY - 22);
 
   } else if(path === "through_ceiling_below"){
-    // Arrow in left-centre of room
-    const arrX = IL + IW * 0.35;
-    arrowsSvg += arrowR(arrX, PT + PH*0.35, arrX, BSY + STHK, false);
-    arrowsSvg += `<rect x="${f(arrX-24)}" y="${f(BSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
-    // Badge+receiver RIGHT beside arrow tip in lower space — just below slab bottom (BSY+STHK=451)
-    // Receiver at BSY+STHK+22, badge at BSY+STHK+62 — both just below slab, next to arrow
-    badgesSvg += receiver(arrX + 68, BSY + STHK + 22);
-    badgesSvg += badge(arrX + 68, BSY + STHK + 62, "THROUGH CEILING BELOW");
+    const srcCX = IL + (IW - 100) / 2 + 50;
+    const srcBY = PB;
+    arrowsSvg += arrowR(srcCX, srcBY, srcCX, BSY + STHK, false);
+    arrowsSvg += `<rect x="${f(srcCX-24)}" y="${f(BSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
+    badgesSvg += receiver(srcCX + 68, BSY + STHK + 22);
+    badgesSvg += badge(srcCX + 68, BSY + STHK + 62, "THROUGH CEILING BELOW");
   }
 
-  pSvg = arrowsSvg + badgesSvg;  // badges always on top of arrows
+  pSvg = arrowsSvg + badgesSvg;
 
-  /* ── Legend bar ── */
+  /* Legend bar */
   const LY = SH - 22;
   const legend = `
-    <!-- Legend background -->
     <rect x="1" y="${f(LY-18)}" width="${SW-2}" height="30" fill="#1e293b" rx="0"/>
     <rect x="1" y="${f(LY-18)}" width="${SW-2}" height="4"  fill="#334155" rx="0"/>
-
-    <!-- RC Slab swatch -->
     <rect x="12" y="${f(LY-11)}" width="22" height="13" fill="url(#${GS})" stroke="${SLAB_DARK}" stroke-width="1" rx="2"/>
     <circle cx="19" cy="${f(LY-5)}" r="3" fill="${DOT_CLR}"/>
     <circle cx="27" cy="${f(LY-5)}" r="3" fill="${DOT_CLR}"/>
     <text x="38" y="${f(LY+3)}" font-size="10" fill="#cbd5e1" font-weight="bold" font-family="Arial">RC Slab/Wall</text>
-
-    <!-- Plant Room swatch -->
     <rect x="140" y="${f(LY-11)}" width="22" height="13" fill="${PLANT_BG}" stroke="#78909c" stroke-width="1" rx="2"/>
     <text x="166" y="${f(LY+3)}" font-size="10" fill="#cbd5e1" font-weight="bold" font-family="Arial">Plant Room</text>
-
-    <!-- Exhaust duct swatch -->
     <rect x="260" y="${f(LY-11)}" width="22" height="13" fill="url(#${GDP})" stroke="${DC_BORDER}" stroke-width="1" rx="2"/>
     <text x="286" y="${f(LY+3)}" font-size="10" fill="#fbbf24" font-weight="bold" font-family="Arial">Exhaust Duct</text>
-
-    <!-- Intake duct swatch -->
     <rect x="385" y="${f(LY-11)}" width="22" height="13" fill="url(#${GDI})" stroke="${DC_BORDER}" stroke-width="1" rx="2"/>
     <text x="411" y="${f(LY+3)}" font-size="10" fill="#93c5fd" font-weight="bold" font-family="Arial">Intake Duct</text>
-
-    <!-- Sound path indicator -->
     <line x1="510" y1="${f(LY-5)}" x2="535" y2="${f(LY-5)}" stroke="${PC}" stroke-width="6" stroke-linecap="round"/>
     <polygon points="535,${f(LY-10)} 547,${f(LY-5)} 535,${f(LY)}" fill="${PC}"/>
     <text x="552" y="${f(LY+3)}" font-size="10" fill="${PC}" font-weight="bold" font-family="Arial">Path: ${pathLabel}</text>
-
-    <!-- Room spec -->
     <text x="${SW-10}" y="${f(LY+3)}" text-anchor="end" font-size="9" fill="#94a3b8" font-family="Arial">${L}×${W}×${Ht} m  |  Rcvr ${dist} m</text>`;
 
   svg += pSvg + legend;
@@ -1049,12 +1379,22 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
 
 
 /**
+ * spreadLabelY — nudges right-margin curve labels apart so they never overlap
+ */
+function spreadLabelY(items, minGap=9){
+  const sorted=items.map(it=>({...it})).sort((a,b)=>a.y-b.y);
+  for(let k=1;k<sorted.length;k++){
+    if(sorted[k].y-sorted[k-1].y<minGap) sorted[k].y=sorted[k-1].y+minGap;
+  }
+  return sorted;
+}
+
+/**
  * buildNCCurveGraph — NC curves with measured Lp plotted
- * Plots NC-20 to NC-80 family curves + the calculated Lp line
  */
 function buildNCCurveGraph(allPathResults, reqNC=50){
-  const SW=700, SH=320;
-  const padL=55, padR=120, padT=30, padB=55;
+  const SW=770, SH=320;
+  const padL=55, padR=190, padT=30, padB=55;
   const cW=SW-padL-padR, cH=SH-padT-padB;
 
   const freqLabels=["63","125","250","500","1k","2k","4k","8k"];
@@ -1064,7 +1404,6 @@ function buildNCCurveGraph(allPathResults, reqNC=50){
   function xPx(i){ return padL+i*(cW/(BANDS.length-1)); }
   function yPx(v){ return padT+cH-((v-yMin)/yRange)*cH; }
 
-  // Grid
   let grid="";
   for(let v=0;v<=100;v+=10){
     const y=yPx(v);
@@ -1077,10 +1416,10 @@ function buildNCCurveGraph(allPathResults, reqNC=50){
     grid+=`<text x="${x.toFixed(1)}" y="${(padT+cH+14).toFixed(1)}" text-anchor="middle" font-size="8" fill="#333">${freqLabels[i]}</text>`;
   }
 
-  // NC curves — vibrant colour ramp from teal (low) to red (high)
-  const ncRamp=["#06b6d4","#0ea5e9","#6366f1","#8b5cf6","#a855f7","#ec4899","#f43f5e","#ef4444","#dc2626","#b91c1c","#991b1b","#7f1d1d","#450a0a"];
-  const ncFiltered=NC_TABLE.filter(r=>r.nc%10===0||r.nc===20);
+  const ncRamp=["#06b6d4","#0ea5e9","#6366f1","#8b5cf6","#a855f7","#ec4899","#f43f5e","#ef4444","#dc2626","#b91c1c","#991b1b","#7f1d1d","#450a0a","#166534","#15803d"];
+  const ncFiltered=NC_TABLE.filter(r=>r.nc%5===0||r.nc===reqNC||r.nc===15);
   let ncLines="", ncLabels="";
+  const ncLabelItems=[];
   ncFiltered.forEach((row,ri)=>{
     const isReq=row.nc===reqNC;
     const col=ncRamp[ri%ncRamp.length];
@@ -1089,24 +1428,25 @@ function buildNCCurveGraph(allPathResults, reqNC=50){
     ncLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${sw}" opacity="${isReq?1:0.75}"/>`;
     if(isReq) ncLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="4" opacity="0.2"/>`;
     const lastV=row.vals[row.vals.length-1];
-    ncLabels+=`<text x="${(padL+cW+4).toFixed(1)}" y="${(yPx(lastV)+3.5).toFixed(1)}" font-size="7.5" fill="${col}" font-weight="${isReq?"bold":"normal"}">NC-${row.nc}${isReq?" ✓":""}</text>`;
+    ncLabelItems.push({y:yPx(lastV)+3.5, col, bold:isReq, text:`NC-${row.nc}${isReq?" ✓":""}`});
+  });
+  spreadLabelY(ncLabelItems).forEach(it=>{
+    ncLabels+=`<text x="${(padL+cW+4).toFixed(1)}" y="${it.y.toFixed(1)}" font-size="7.5" fill="${it.col}" font-weight="${it.bold?"bold":"normal"}">${it.text}</text>`;
   });
 
-  // Measured Lp lines for each path — bold vivid colours
   const pathColors=["#f43f5e","#22c55e","#a855f7","#f97316","#3b82f6","#06b6d4"];
   let lpLines="";
   Object.entries(allPathResults).forEach(([pathKey,lpArr],pi)=>{
     const col=pathColors[pi%pathColors.length];
-    const pts=lpArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(Math.min(v,yMax)).toFixed(1)}`).join(" ");
+    const pts=lpArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(Math.max(yMin,Math.min(v,yMax))).toFixed(1)}`).join(" ");
     lpLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
     lpArr.forEach((v,i)=>{
-      lpLines+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(Math.min(v,yMax)).toFixed(1)}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+      lpLines+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(Math.max(yMin,Math.min(v,yMax))).toFixed(1)}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
     });
-    // Legend entry
-    const lY=padT+12+pi*17;
-    lpLines+=`<line x1="${SW-padR+4}" y1="${lY}" x2="${SW-padR+22}" y2="${lY}" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
-    lpLines+=`<circle cx="${SW-padR+13}" cy="${lY}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
-    lpLines+=`<text x="${SW-padR+26}" y="${lY+4}" font-size="7.5" fill="${col}" font-weight="bold">${PATH_SHORT[pathKey]||pathKey}</text>`;
+    const lY=padT+12+pi*17, lgX=padL+cW+62;
+    lpLines+=`<line x1="${lgX}" y1="${lY}" x2="${lgX+18}" y2="${lY}" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpLines+=`<circle cx="${lgX+9}" cy="${lY}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    lpLines+=`<text x="${lgX+22}" y="${lY+4}" font-size="7.5" fill="${col}" font-weight="bold">${PATH_SHORT[pathKey]||pathKey}</text>`;
   });
 
   return `
@@ -1124,18 +1464,17 @@ function buildNCCurveGraph(allPathResults, reqNC=50){
     <text x="${padL-40}" y="${padT+cH/2}" transform="rotate(-90,${padL-40},${padT+cH/2})" text-anchor="middle" font-size="8.5" fill="#334155">Sound Pressure Level, Lp (dB)</text>
     <text x="${padL+cW/2}" y="${SH-8}" text-anchor="middle" font-size="8.5" fill="#334155">Octave Band Centre Frequency (Hz)</text>
     <text x="${padL+cW+4}" y="${padT-8}" font-size="7.5" fill="#64748b" font-style="italic">NC curves</text>
-    <text x="${SW-padR+4}" y="${padT-8}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Lp paths:</text>
+    <text x="${padL+cW+62}" y="${padT-8}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Lp paths:</text>
   </svg>
 </div>`;
 }
 
 /**
  * buildNRCurveGraph — NR curves with measured Lp plotted
- * Plots selected NR curves (NR-20 to NR-80, every 10) + calculated Lp
  */
 function buildNRCurveGraph(allPathResults, reqNR=50){
-  const SW=700, SH=320;
-  const padL=55, padR=120, padT=30, padB=55;
+  const SW=770, SH=320;
+  const padL=55, padR=190, padT=30, padB=55;
   const cW=SW-padL-padR, cH=SH-padT-padB;
 
   const freqLabels=["63","125","250","500","1k","2k","4k","8k"];
@@ -1157,10 +1496,11 @@ function buildNRCurveGraph(allPathResults, reqNR=50){
     grid+=`<text x="${x.toFixed(1)}" y="${(padT+cH+14).toFixed(1)}" text-anchor="middle" font-size="8" fill="#333">${freqLabels[i]}</text>`;
   }
 
-  // NR curves — vibrant warm-to-cool ramp
-  const nrLevels=[10,20,30,40,50,60,70,80];
-  const nrRamp=["#06b6d4","#0ea5e9","#6366f1","#8b5cf6","#ec4899","#f43f5e","#ef4444","#b91c1c"];
+  const nrBaselevels=[10,20,30,40,50,60,70,80];
+  const nrLevels=[...new Set([...nrBaselevels,reqNR])].sort((a,b)=>a-b);
+  const nrRamp=["#06b6d4","#0ea5e9","#6366f1","#8b5cf6","#ec4899","#f43f5e","#ef4444","#b91c1c","#166534"];
   let nrLines="", nrLabels="";
+  const nrLabelItems=[];
   nrLevels.forEach((level,ci)=>{
     const row=findRowByNR(level);
     const isReq=level===reqNR;
@@ -1170,23 +1510,25 @@ function buildNRCurveGraph(allPathResults, reqNR=50){
     nrLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${sw}" opacity="${isReq?1:0.8}"/>`;
     if(isReq) nrLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="4" opacity="0.2"/>`;
     const lastV=row.left[row.left.length-1];
-    nrLabels+=`<text x="${(padL+cW+4).toFixed(1)}" y="${(yPx(Math.max(0,Math.min(lastV,yMax)))+3.5).toFixed(1)}" font-size="7.5" fill="${col}" font-weight="${isReq?"bold":"normal"}">NR-${level}${isReq?" ✓":""}</text>`;
+    nrLabelItems.push({y:yPx(Math.max(0,Math.min(lastV,yMax)))+3.5, col, bold:isReq, text:`NR-${level}${isReq?" ✓":""}`});
+  });
+  spreadLabelY(nrLabelItems).forEach(it=>{
+    nrLabels+=`<text x="${(padL+cW+4).toFixed(1)}" y="${it.y.toFixed(1)}" font-size="7.5" fill="${it.col}" font-weight="${it.bold?"bold":"normal"}">${it.text}</text>`;
   });
 
-  // Measured Lp lines — vivid colours
   const pathColorsNR=["#f43f5e","#22c55e","#a855f7","#f97316","#3b82f6","#06b6d4"];
   let lpLines="";
   Object.entries(allPathResults).forEach(([pathKey,lpArr],pi)=>{
     const col=pathColorsNR[pi%pathColorsNR.length];
-    const pts=lpArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(Math.min(v,yMax)).toFixed(1)}`).join(" ");
+    const pts=lpArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(Math.max(yMin,Math.min(v,yMax))).toFixed(1)}`).join(" ");
     lpLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
     lpArr.forEach((v,i)=>{
-      lpLines+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(Math.min(v,yMax)).toFixed(1)}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+      lpLines+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(Math.max(yMin,Math.min(v,yMax))).toFixed(1)}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
     });
-    const lY=padT+12+pi*17;
-    lpLines+=`<line x1="${SW-padR+4}" y1="${lY}" x2="${SW-padR+22}" y2="${lY}" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
-    lpLines+=`<circle cx="${SW-padR+13}" cy="${lY}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
-    lpLines+=`<text x="${SW-padR+26}" y="${lY+4}" font-size="7.5" fill="${col}" font-weight="bold">${PATH_SHORT[pathKey]||pathKey}</text>`;
+    const lY=padT+12+pi*17, lgX=padL+cW+62;
+    lpLines+=`<line x1="${lgX}" y1="${lY}" x2="${lgX+18}" y2="${lY}" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpLines+=`<circle cx="${lgX+9}" cy="${lY}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    lpLines+=`<text x="${lgX+22}" y="${lY+4}" font-size="7.5" fill="${col}" font-weight="bold">${PATH_SHORT[pathKey]||pathKey}</text>`;
   });
 
   return `
@@ -1204,7 +1546,7 @@ function buildNRCurveGraph(allPathResults, reqNR=50){
     <text x="${padL-40}" y="${padT+cH/2}" transform="rotate(-90,${padL-40},${padT+cH/2})" text-anchor="middle" font-size="8.5" fill="#334155">Sound Pressure Level, Lp (dB)</text>
     <text x="${padL+cW/2}" y="${SH-8}" text-anchor="middle" font-size="8.5" fill="#334155">Octave Band Centre Frequency (Hz)</text>
     <text x="${padL+cW+4}" y="${padT-8}" font-size="7.5" fill="#64748b" font-style="italic">NR curves</text>
-    <text x="${SW-padR+4}" y="${padT-8}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Lp paths:</text>
+    <text x="${padL+cW+62}" y="${padT-8}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Lp paths:</text>
   </svg>
 </div>`;
 }
@@ -1216,11 +1558,10 @@ function buildNRCurveGraph(allPathResults, reqNR=50){
      [1]  Width (mm)
      [2]  Height (mm)
      [3]  Length (m) / No.
-     [4]  STC value  ← dedicated STC cell (empty for non-TL rows)
+     [4]  STC value
      [5..12]  Octave bands 63–8000 Hz
 ═══════════════════════════════════════════════════════ */
 
-/* Force background colors into print/PDF — enhanced professional styling */
 const CSS = `
 *{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}
 body{font-family:"Times New Roman",Times,serif;font-size:9pt;color:#000;background:#fff}
@@ -1241,7 +1582,6 @@ th{background:#1e3a5f;color:#fff;font-weight:bold;text-align:center;font-size:8p
 .pg{page-break-before:always}
 .it{font-style:italic}
 
-/* Classic report header banner */
 .report-banner{
   background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 60%,#2b4c7e 100%);
   color:#fff;
@@ -1269,14 +1609,9 @@ th{background:#1e3a5f;color:#fff;font-weight:bold;text-align:center;font-size:8p
 }
 `;
 
-/* ── 13-column table helpers ──
-   Col indices: 0=desc, 1=W, 2=H, 3=L, 4=STC, 5..12=8 bands
-   ALL rows must emit exactly 13 cells (or fewer via colspan summing to 13)
-*/
 const TOTAL_COLS = 13;
 const N_BANDS    = 8;
 
-/* Local combineEquipmentSWL for download component */
 function combineEquipmentSWL(generators){
   if(!generators||!generators.length) return Object.fromEntries(BAND_KEYS.map(k=>[k,0]));
   if(generators.length===1) return Object.fromEntries(BAND_KEYS.map(k=>[k,Number(generators[0].swl?.[k])||0]));
@@ -1292,8 +1627,8 @@ function combineEquipmentSWL(generators){
 }
 
 function buildSinglePathHTML(form, liveLp, project, pathNum){
-  /* Support both single generator (legacy) and generators array (multi-equip) */
   const equipType = form.equipmentType || "DG";
+  const isPump    = equipType === "Pump";
   const generators = Array.isArray(form.generators) && form.generators.length>0
     ? form.generators
     : (form.generator ? [form.generator] : [{}]);
@@ -1313,24 +1648,20 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   const isRW      = ["through_wall","through_ceiling_above"].includes(path);
   const useRoom   = form.roomOrDistance === "spaceRoom";
 
-  /* ncNrChoice drives whether A-weighting row is shown */
   const ncNrChoice = rec.ncNrChoice || "dBA";
   const showAWeight = ncNrChoice === "dBA";
   const reqNC  = Number(rec.requiredNC)  || 50;
   const reqNR  = Number(rec.requiredNR)  || 50;
   const reqDBA = Number(rec.required_dba)|| 65;
 
-  /* ── derived arrays ── */
   const swlArr   = BAND_KEYS.map(k=>Number(combinedSWL[k])||0);
   const Z8       = BANDS.map(()=>0);
   const attILArr = BAND_KEYS.map(k=>Number(att.il?.[k])||0);
   const hasAtt   = attILArr.some(v=>v>0);
 
-  /* ERL */
   const erlArr = isDuct&&Number(erl.width_mm)&&Number(erl.height_mm)
     ? (calcERL(Number(erl.width_mm),Number(erl.height_mm))||Z8) : Z8;
 
-  /* Distance row */
   let distArr=Z8, distLabel="";
   if(isDuct){
     distArr=BANDS.map(()=>-5);
@@ -1345,7 +1676,6 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
     distLabel=`Distance Effect  r=${de.distance_m||"–"} m, Q=${de.directivity||"–"}  [10·Log(Q/4πr²)]`;
   }
 
-  /* Per-duct IL objects — ordered per duct: straight then elbow */
   const ductRows=[];
   if(isDuct){
     ducts.forEach((d,di)=>{
@@ -1361,7 +1691,6 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
     });
   }
 
-  /* TL (through paths) */
   let tlArr=Z8, tlLabel="", stcVal="";
   if(path==="through_wall"&&tp.wall_stc){
     const r=findRowByDbaTotal(Number(tp.wall_stc));
@@ -1380,11 +1709,9 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   }
   const hasTL=tlArr.some(v=>v!==0);
 
-  /* Rockwool RVC */
   const rvcArr=isRW?(calcRockwoolRVC(rw.length_m,rw.width_m,rw.height_m,rw.alpha||{})||Z8):Z8;
   const hasRVC=rvcArr.some(v=>v!==0);
 
-  /* Lp before / after attenuator */
   const lpBefore = BAND_KEYS.map((k,i)=>(Number(liveLp[k])||0)+(hasAtt?attILArr[i]:0));
   const lpAfter  = BAND_KEYS.map(k=>Number(liveLp[k])||0);
   const dbaB=totalDBA(lpBefore), dbaA=totalDBA(lpAfter);
@@ -1409,12 +1736,10 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
     ? `${reqNC} NC` : ncNrChoice==="NR"
     ? `${reqNR} NR` : `${reqDBA} dB(A)`;
 
-  /* ── HTML helpers ── */
   const c   =(t,cls="",span=1)=>span>1?`<td colspan="${span}" class="c ${cls}" style="overflow:hidden">${t??""}</td>`:`<td class="c ${cls}" style="overflow:hidden">${t??""}</td>`;
   const cl  =(t,cls="",span=1)=>span>1?`<td colspan="${span}" class="l ${cls}" style="overflow:hidden">${t??""}</td>`:`<td class="l ${cls}" style="overflow:hidden">${t??""}</td>`;
   const th  =(t,span=1)=>span>1?`<th colspan="${span}" style="overflow:hidden">${t??""}</th>`:`<th style="overflow:hidden">${t??""}</th>`;
 
-  /* Standard data row: desc | W | H | L | STC | 8 bands (13 cells) */
   function dataRow(label, wv, hv, lv, stc, arr, cls="", neg=false, bold=false){
     const bCells=arr.map(v=>{
       const n=Number(v);
@@ -1424,39 +1749,47 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
     return `<tr>${cl(bold?`<b>${label}</b>`:label,cls)}${c(wv??"",cls)}${c(hv??"",cls)}${c(lv??"",cls)}${c(stc??"",cls)}${bCells}</tr>`;
   }
 
-  /* Full-width spanning row */
   function spanRow(html, cls=""){
     return `<tr><td colspan="${TOTAL_COLS}" class="l ${cls}" style="overflow:hidden;padding:2px 4px">${html}</td></tr>`;
   }
 
-  /* Receiver location note (duct paths) */
+  /* Equipment-type-aware receiver note */
+  const roomOrDistLabel = isPump
+    ? `pump room ${path.includes("wall")?"wall":path.includes("door")?"door":"ceiling"}`
+    : `DG room ${path.includes("wall")?"wall":path.includes("door")?"door":"ceiling"}`;
+
   const recLocNote = isDuct
     ? `Receiver Location for this calculation is considered <b>1 m from ${path==="exhaust"?"Exhaust":"Intake"} air louvre</b> (Acoustic Louvre). This is the acoustically critical receiver location.`
     : isThrough
-    ? `Receiver Location for this calculation is considered <b>${de.distance_m||rm.distance_m||"–"} m from DG room ${path.includes("wall")?"wall":path.includes("door")?"door":"ceiling"}</b>. This is the acoustically critical receiver location.`
+    ? `Receiver Location for this calculation is considered <b>${de.distance_m||rm.distance_m||"–"} m from ${roomOrDistLabel}</b>. This is the acoustically critical receiver location.`
     : `Receiver Location: <b>${rec.description||"—"}</b> at ${de.distance_m||rm.distance_m||"–"} m`;
 
   const pg   = pathNum>1 ? `<div class="pg"></div>` : "";
   const date = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
 
-  /* ── Professional report banner ── */
+  /* Equipment-type-aware labels */
+  const reportTitle    = isPump ? "PUMP ACOUSTIC CALCULATION REPORT" : "ACOUSTIC CALCULATION REPORT";
+  const calcToolLabel  = isPump ? "Pump Acoustic Calculator" : "DG-SARIA Acoustic Calculator";
+  const ratedLabel     = isPump ? "RATED kW/HP:" : "RATED kVA:";
+  const ratedValue     = isPump ? (g.ratedKw || g.ratedKva || "—") : `${g.ratedKva||"—"} kVA`;
+  const swlRowLabel    = isPump ? "PUMP SOUND POWER LEVEL (Combined)" : "GENERATOR SOUND POWER LEVEL (Combined)";
+
   const banner=`
 <div class="report-banner">
   <table style="border:none;border-collapse:collapse;width:100%;background:transparent">
   <tr>
     <td style="border:none;vertical-align:top;width:70%">
-      <div class="report-banner-title">ACOUSTIC CALCULATION REPORT</div>
-      <div class="report-banner-sub">${project?.name||project?.projectName||"DG-SARIA Acoustic Calculator"} &nbsp;|&nbsp; Path ${pathNum}: ${PATH_LABEL[path]||path}</div>
+      <div class="report-banner-title">${reportTitle}</div>
+      <div class="report-banner-sub">${project?.name||project?.projectName||calcToolLabel} &nbsp;|&nbsp; Path ${pathNum}: ${PATH_LABEL[path]||path}</div>
     </td>
     <td style="border:none;vertical-align:top;text-align:right">
       <div class="report-banner-right">Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Date: ${date}</div>
-      <div class="report-banner-right" style="margin-top:2px">DG-SARIA Acoustic Calculator</div>
+      <div class="report-banner-right" style="margin-top:2px">${calcToolLabel}</div>
     </td>
   </tr>
   </table>
 </div>`;
 
-  /* ── Info header block ── */
   const hdr=`
 <div class="info-block">
   <div class="section-label">Equipment & Project Information</div>
@@ -1470,8 +1803,8 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   <tr>
     <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">NOISE PATH:</td>
     <td style="border:none;font-size:8.5pt;padding:1px 3px">${PATH_LABEL[path]||path}</td>
-    <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">RATED kVA:</td>
-    <td style="border:none;font-size:8.5pt;padding:1px 3px">${g.ratedKva||"—"} kVA</td>
+    <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">${ratedLabel}</td>
+    <td style="border:none;font-size:8.5pt;padding:1px 3px">${ratedValue}</td>
   </tr>
   <tr>
     <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">BUILDING REF:</td>
@@ -1486,11 +1819,9 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   </table>
 </div>`;
 
-  /* ── SVG Charts (new) ── */
   const swlChart = buildSWLBarChart(swlArr, lpBefore, PATH_LABEL[path]||path);
   const geoChart = buildGeometricDiagram(form, path, PATH_LABEL[path]||path, `${path}-${pathNum}`);
 
-  /* ── Per-sheet NC / NR curve (based on selection in calculation sheet) ── */
   const perSheetLp = { [PATH_SHORT[path]||path]: lpBefore };
   let perSheetCurve = "";
   if(ncNrChoice === "NC"){
@@ -1498,21 +1829,17 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   } else if(ncNrChoice === "NR"){
     perSheetCurve = buildNRCurveGraph(perSheetLp, reqNR);
   } else {
-    // dBA — show both NC and NR curves so the engineer can read against criteria
     perSheetCurve = buildNCCurveGraph(perSheetLp, reqNC) + buildNRCurveGraph(perSheetLp, reqNR);
   }
 
-  /* ── Main calculation table ── */
   const colGroup=`<colgroup>
   <col style="width:27%">
   <col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5%">
   ${BANDS.map(()=>`<col style="width:6.625%">`).join("")}
 </colgroup>`;
 
-  /* ── Build main rows in EXACT path order ── */
   let mainRows="";
 
-  /* ─ HEADER ROWS ─ */
   mainRows+=`
 <tr>
   <th colspan="${TOTAL_COLS}" style="background:#1e3a5f;color:#fff;font-size:9pt;text-align:left;padding:4px 6px">
@@ -1525,21 +1852,14 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
 </tr>`;
 
   if(isDuct){
-    // 1. SWL
-    mainRows+=dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`.trim(),"","","","",swlArr,"bold",false,true);
-    // 2. Duct IL rows
+    mainRows+=dataRow(swlRowLabel,"","","","",swlArr,"bold",false,true);
     ductRows.forEach(dr=>{ mainRows+=dataRow(dr.label,dr.w,dr.h,dr.l,"",dr.vals,"",dr.neg); });
-    // 3. ERL
     if(erlArr.some(v=>v!==0)){
       mainRows+=dataRow(`End Reflection Loss — W=${erl.width_mm||"–"} mm, H=${erl.height_mm||"–"} mm`,erl.width_mm||"",erl.height_mm||"","1","",erlArr,"",true);
     }
-    // 4. Distance Correction
     mainRows+=dataRow(distLabel,"","","","",distArr);
-    // 5. Receiver Location note
     mainRows+=spanRow(recLocNote,"lgy");
-    // 6. A-Weighting (only if dBA)
     if(showAWeight){ mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT); }
-    // 7. Room dimension info rows
     mainRows+=`
 <tr class="lgy">
   <td class="l it" style="font-size:8pt">Room Length</td>
@@ -1555,9 +1875,7 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   <td class="c it" style="font-size:8pt">1 M (from louvre)</td>
   ${BANDS.map(()=>`<td class="lgy"></td>`).join("")}
 </tr>`;
-    // 8. Resultant Lp
     mainRows+=dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,"ayl",false,true);
-    // 9. dB(A) rows
     if(showAWeight){
       mainRows+=dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandB,"lgy");
       mainRows+=`<tr class="ayl">
@@ -1570,24 +1888,16 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
 </tr>`;
     }
   } else {
-    // 1. SWL
-    mainRows+=dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`.trim(),"","","","",swlArr,"bold",false,true);
-    // 2. Distance / Room Correction
+    mainRows+=dataRow(swlRowLabel,"","","","",swlArr,"bold",false,true);
     if(distArr.some(v=>v!==0)){ mainRows+=dataRow(distLabel,"","","","",distArr); }
-    // 3. TL / Transmission Loss
     if(hasTL){ mainRows+=dataRow(tlLabel,"","","",stcVal,tlArr,"ayl"); }
-    // 4. RVC (Rockwool)
     if(hasRVC){
       const vol=((rw.length_m||0)*(rw.width_m||0)*(rw.height_m||0)).toFixed(1);
       mainRows+=dataRow(`Room Volume Correction  [10·log(V)−10·log(RT)−14]  V=${vol} m³`,rw.width_m||"",rw.height_m||"",rw.length_m||"","",rvcArr);
     }
-    // 5. A-Weighting
     if(showAWeight){ mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT); }
-    // 6. Receiver Location note
     mainRows+=spanRow(recLocNote,"lgy");
-    // 7. Resultant Lp
     mainRows+=dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,"ayl",false,true);
-    // 8. dB(A) rows
     if(showAWeight){
       mainRows+=dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandB,"lgy");
       mainRows+=`<tr class="ayl">
@@ -1609,7 +1919,6 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   </table>
 </div>`;
 
-  /* ── Combination / Summary table ── */
   const combTable=`
 <div class="chart-section" style="margin-bottom:8px">
   <div class="section-label">Summary — Combination of Path Results</div>
@@ -1657,7 +1966,6 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   </table>
 </div>`;
 
-  /* ── Attenuator table ── */
   const attTable=hasAtt?`
 <div class="chart-section" style="margin-bottom:8px">
   <div class="section-label">Additional Measure — Sound Attenuator</div>
@@ -1724,7 +2032,7 @@ ${combTable}
 ${attTable}
 ${geoChart}
 ${perSheetCurve}
-<div class="footer-line">Date: ${date} &nbsp;|&nbsp; Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Generated by DG-SARIA Acoustic Calculator</div>
+<div class="footer-line">Date: ${date} &nbsp;|&nbsp; Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Generated by ${calcToolLabel}</div>
 </div>`;
 }
 
@@ -1733,11 +2041,11 @@ ${perSheetCurve}
 ═══════════════════════════════════════════════════════ */
 export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentType){
   const eqType=equipmentType||(allForms[Object.keys(allForms)[0]]?.equipmentType)||"DG";
+  const isPump = eqType === "Pump";
   const ORDER=["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
-  const active=ORDER.filter(p=>allForms[p]&&!(eqType==="Pump"&&DUCT_PATHS.includes(p)));
+  const active=ORDER.filter(p=>allForms[p]&&!(isPump&&DUCT_PATHS.includes(p)));
   const sheets=active.map((p,i)=>buildSinglePathHTML(allForms[p],allLiveLp[p]||{},project,i+1)).join("\n");
 
-  /* Collect all Lp arrays for NC/NR graphs at end of report */
   const allPathLp={};
   active.forEach(p=>{
     const liveLp=allLiveLp[p]||{};
@@ -1752,6 +2060,10 @@ export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentT
   const nrGraph = buildNRCurveGraph(allPathLp);
 
   const date = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+  const calcToolLabel = isPump ? "Pump Acoustic Calculator" : "DG-SARIA Acoustic Calculator";
+  const curveTitle = isPump
+    ? "PUMP ACOUSTIC CRITERIA — NC &amp; NR CURVE ANALYSIS"
+    : "ACOUSTIC CRITERIA — NC &amp; NR CURVE ANALYSIS";
 
   const curvePage=`
 <div class="pg"></div>
@@ -1760,8 +2072,8 @@ export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentT
     <table style="border:none;border-collapse:collapse;width:100%;background:transparent">
     <tr>
       <td style="border:none;vertical-align:top;width:70%">
-        <div class="report-banner-title">ACOUSTIC CRITERIA — NC &amp; NR CURVE ANALYSIS</div>
-        <div class="report-banner-sub">${project?.name||project?.projectName||"DG-SARIA Acoustic Calculator"} &nbsp;|&nbsp; All Paths Summary</div>
+        <div class="report-banner-title">${curveTitle}</div>
+        <div class="report-banner-sub">${project?.name||project?.projectName||calcToolLabel} &nbsp;|&nbsp; All Paths Summary</div>
       </td>
       <td style="border:none;vertical-align:top;text-align:right">
         <div class="report-banner-right">Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Date: ${date}</div>
@@ -1775,19 +2087,22 @@ export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentT
   </p>
   ${ncGraph}
   ${nrGraph}
-  <div class="footer-line">Date: ${date} &nbsp;|&nbsp; Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Generated by DG-SARIA Acoustic Calculator</div>
+  <div class="footer-line">Date: ${date} &nbsp;|&nbsp; Rev: ${project?.revision||"00"} &nbsp;|&nbsp; Generated by ${calcToolLabel}</div>
 </div>`;
+
+  const docTitle = isPump
+    ? `Pump Acoustic Calculation Report — ${project?.name||project?.projectName||""}`
+    : `DG Acoustic Calculation Report — ${project?.name||project?.projectName||""}`;
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
-<title>DG Acoustic Calculation Report — ${project?.name||project?.projectName||""}</title>
+<title>${docTitle}</title>
 <style>${CSS}</style>
 </head><body>${sheets}${curvePage}</body></html>`;
 }
 
 /* ═══════════════════════════════════════════════════════
    PDF DOWNLOAD — opens print dialog in new tab
-   Colors print because of -webkit-print-color-adjust:exact in CSS
 ═══════════════════════════════════════════════════════ */
 export async function downloadCombinedPDF(allForms, allLiveLp, project, equipmentType){
   const html=buildCombinedHTMLReport(allForms,allLiveLp,project,equipmentType);
@@ -1797,8 +2112,10 @@ export async function downloadCombinedPDF(allForms, allLiveLp, project, equipmen
   if(win){
     win.onload=()=>{ setTimeout(()=>{ win.focus(); win.print(); },800); };
   } else {
+    const eqType=equipmentType||(allForms[Object.keys(allForms)[0]]?.equipmentType)||"DG";
+    const prefix = eqType === "Pump" ? "Pump" : "DG";
     const a=document.createElement("a");
-    a.href=url; a.download="DG_Acoustic_Report.html"; a.click();
+    a.href=url; a.download=`${prefix}_Acoustic_Report.html`; a.click();
   }
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
@@ -1868,10 +2185,12 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
   }
 
   const eqType=equipmentType||(allForms[Object.keys(allForms)[0]]?.equipmentType)||"DG";
+  const isPump = eqType === "Pump";
   const ORDER=["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
-  const active=ORDER.filter(p=>allForms[p]&&!(eqType==="Pump"&&DUCT_PATHS.includes(p)));
+  const active=ORDER.filter(p=>allForms[p]&&!(isPump&&DUCT_PATHS.includes(p)));
   const allChildren=[];
   const dateStr=new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+  const calcToolLabel = isPump ? "Pump Acoustic Calculator" : "DG-SARIA Acoustic Calculator";
 
   active.forEach((pathKey,pi)=>{
     const pathNum=pi+1;
@@ -1947,13 +2266,32 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     const finalLabelA=ncNrChoice==="NC"?`NC ${ncRA}`:ncNrChoice==="NR"?`NR ${nrRA}`:`${dbaA.toFixed(1)} dB(A)`;
     const reqLabel=ncNrChoice==="NC"?`${reqNC} NC`:ncNrChoice==="NR"?`${reqNR} NR`:`${reqDBA} dB(A)`;
 
+    // Equipment-aware SWL row label
+    const swlRowLabel = equipType==="Pump"
+      ? "PUMP SOUND POWER LEVEL (Combined)"
+      : "GENERATOR SOUND POWER LEVEL (Combined)";
+
+    // Equipment-aware rated label & value
+    const ratedLabel = equipType==="Pump" ? "RATED kW/HP" : "RATED kVA";
+    const ratedValue = equipType==="Pump" ? String(g.ratedKw||g.ratedKva||"—") : `${g.ratedKva||"—"} kVA`;
+
+    // Equipment-aware receiver note
+    const roomOrDistLabel = equipType==="Pump"
+      ? `pump room ${path.includes("wall")?"wall":path.includes("door")?"door":"ceiling"}`
+      : `DG room ${path.includes("wall")?"wall":path.includes("door")?"door":"ceiling"}`;
+    const recLocNoteW = isDuct
+      ? `Receiver Location: 1 m from ${path==="exhaust"?"Exhaust":"Intake"} air louvre (Acoustic Louvre) — acoustically critical receiver location`
+      : isThrough
+      ? `Receiver Location: ${de.distance_m||rm.distance_m||"–"} m from ${roomOrDistLabel} — acoustically critical receiver location`
+      : `Receiver Location: ${rec.description||"—"} at ${de.distance_m||rm.distance_m||"–"} m`;
+
     if(pi>0) allChildren.push(new Paragraph({children:[new PageBreak()]}));
 
-    // Info block
     allChildren.push(
       para([run("EQUIPMENT ID: ",{bold:true,size:18}),run(g.equipmentId||"—",{size:18})]),
       para([run("NOISE PATH: ",{bold:true,size:18}),run(PATH_LABEL[path]||path,{size:18})]),
       para([run("MODEL NUMBER: ",{bold:true,size:18}),run(g.modelNumber||"—",{size:18})]),
+      para([run(`${ratedLabel}: `,{bold:true,size:18}),run(ratedValue,{size:18})]),
       para([run("BUILDING REF: ",{bold:true,size:18}),run(g.buildingRef||"—",{size:18})]),
       para([run("RECEIVER LOCATION: ",{bold:true,size:18}),run(rec.description||"—",{size:18})]),
       sp(),
@@ -1967,11 +2305,11 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     ]));
 
     if(isDuct){
-      tblRows.push(dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`,"","","","",swlArr,GY,false,true));
+      tblRows.push(dataRow(swlRowLabel,"","","","",swlArr,GY,false,true));
       ductRows.forEach(dr=>tblRows.push(dataRow(dr.label,dr.w,dr.h,dr.l,"",dr.vals,null,dr.neg)));
       if(erlArr.some(v=>v!==0)) tblRows.push(dataRow(`End Reflection Loss W=${erl.width_mm||"–"}mm H=${erl.height_mm||"–"}mm`,erl.width_mm||"",erl.height_mm||"","1","",erlArr,null,true));
       tblRows.push(dataRow(distLabel,"","","","",distArr));
-      tblRows.push(fullSpan(`Receiver Location: 1 m from ${path==="exhaust"?"Exhaust":"Intake"} air louvre (Acoustic Louvre) — acoustically critical receiver location`,LGY));
+      tblRows.push(fullSpan(recLocNoteW,LGY));
       if(showAWeight) tblRows.push(dataRow("A-Weighting Correction","","","","",A_WEIGHT));
       tblRows.push(mkRow([
         mkCell([para([run("Room Length",{size:14,italic:true})],{align:AlignmentType.LEFT})],{shade:LGY}),
@@ -1997,12 +2335,12 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
         ]));
       }
     } else {
-      tblRows.push(dataRow(`${equipType==="Pump"?"PUMP":"GENERATOR"} SOUND POWER LEVEL (Combined)`,"","","","",swlArr,GY,false,true));
+      tblRows.push(dataRow(swlRowLabel,"","","","",swlArr,GY,false,true));
       if(distArr.some(v=>v!==0)) tblRows.push(dataRow(distLabel,"","","","",distArr));
       if(hasTL) tblRows.push(dataRow(tlLabel,"","","",stcVal,tlArr,AYL));
       if(hasRVC){ const vol=((rw.length_m||0)*(rw.width_m||0)*(rw.height_m||0)).toFixed(1); tblRows.push(dataRow(`Room Volume Correction V=${vol} m³`,rw.width_m||"",rw.height_m||"",rw.length_m||"","",rvcArr)); }
       if(showAWeight) tblRows.push(dataRow("A-Weighting Correction","","","","",A_WEIGHT));
-      tblRows.push(fullSpan(`Receiver Location: ${de.distance_m||rm.distance_m||"–"} m from DG room ${path.includes("wall")?"wall":path.includes("door")?"door":"ceiling"} — acoustically critical receiver location`,LGY));
+      tblRows.push(fullSpan(recLocNoteW,LGY));
       tblRows.push(dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,AYL,false,true));
       if(showAWeight){
         tblRows.push(dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandBW,LGY));
@@ -2016,7 +2354,6 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
 
     allChildren.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:tblRows}),sp());
 
-    // Combination table
     const combRows=[
       mkRow([hCell("Combination of Path Results — Logarithmic Addition",GY,2),hCell("",GY,3),hCell("Octave Band Frequency (Hz)",GY,N_BANDS)]),
       mkRow([hCell("PATH #"),hCell("Description"),hCell(""),hCell(""),hCell(""),...BANDS.map(b=>hCell(b))]),
@@ -2078,7 +2415,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
       allChildren.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:attRows}),sp());
     }
 
-    allChildren.push(para([run(`Date: ${dateStr}  |  Rev: ${project?.revision||"00"}  |  DG-SARIA Acoustic Calculator`,{size:13,italic:true,color:"888888"})],{align:AlignmentType.RIGHT}));
+    allChildren.push(para([run(`Date: ${dateStr}  |  Rev: ${project?.revision||"00"}  |  ${calcToolLabel}`,{size:13,italic:true,color:"888888"})],{align:AlignmentType.RIGHT}));
   });
 
   const doc=new Document({
@@ -2093,11 +2430,12 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     }],
   });
 
+  const prefix = isPump ? "Pump" : "DG";
   const blob=await Packer.toBlob(doc);
   const url=URL.createObjectURL(blob);
   const a=document.createElement("a");
   a.href=url;
-  a.download=`DG_Acoustic_Report_${(project?.name||project?.projectName||"Report").replace(/\s+/g,"_")}_Rev${project?.revision||"00"}.docx`;
+  a.download=`${prefix}_Acoustic_Report_${(project?.name||project?.projectName||"Report").replace(/\s+/g,"_")}_Rev${project?.revision||"00"}.docx`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -2110,8 +2448,9 @@ export function DownloadModal({ onClose, allForms, allLiveLp, project, equipment
   const [prevPath, setPrevPath] = useState(null);
 
   const eqType=equipmentType||(allForms[Object.keys(allForms)[0]]?.equipmentType)||"DG";
+  const isPump = eqType === "Pump";
   const ORDER=["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
-  const active=ORDER.filter(p=>allForms[p]&&!(eqType==="Pump"&&DUCT_PATHS.includes(p)));
+  const active=ORDER.filter(p=>allForms[p]&&!(isPump&&DUCT_PATHS.includes(p)));
 
   const previewHtml=useMemo(()=>{
     if(prevPath&&allForms[prevPath]){
@@ -2154,7 +2493,7 @@ export function DownloadModal({ onClose, allForms, allLiveLp, project, equipment
       <div style={S.modal}>
         <div style={S.head}>
           <div>
-            <span style={{fontSize:15,fontWeight:700,color:"#0F172A"}}>Acoustic Report Preview</span>
+            <span style={{fontSize:15,fontWeight:700,color:"#0F172A"}}>{isPump?"Pump":"DG"} Acoustic Report Preview</span>
             <span style={{fontSize:11,color:"#64748B",marginLeft:10}}>{active.length} path{active.length!==1?"s":""} · A4 Portrait</span>
           </div>
           <button onClick={onClose} type="button" style={{background:"none",border:"none",cursor:"pointer",color:"#94A3B8",fontSize:22,lineHeight:1,padding:"2px 6px"}}>✕</button>

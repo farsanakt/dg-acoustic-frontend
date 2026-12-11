@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import FanReportDownload from "./FanReportDownload";
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
 const BANDS     = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
@@ -731,6 +732,9 @@ export default function FanInputForm({project}){
       <div style={{display:"flex",gap:0,marginBottom:20,borderBottom:"1px solid #E2E8F0",background:"#fff"}}>
         <TAB id="input" label="Input"/>
         <TAB id="results" label="Results"/>
+        <div style={{marginLeft:"auto",display:"flex",alignItems:"center",padding:"4px 10px"}}>
+          <FanReportDownload form={form} project={project}/>
+        </div>
       </div>
 
       <div style={{display:"flex",flexDirection:"column",gap:20,padding:"0 4px"}}>
