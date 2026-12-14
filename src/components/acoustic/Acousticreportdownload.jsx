@@ -423,7 +423,8 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel){
   const bW=barW-barGap;
 
   // y-axis: auto-scale from 0 to max+10, nice step
-  const allVals=[...swlArr,...lpArr].filter(v=>!isNaN(v)&&v>0);
+  const allVals=[...swlArr].filter(   // SWL only — Lp is not plotted on this chart
+    v=>!isNaN(v)&&v>0);
   const maxV=Math.max(...allVals,80);
   const yMax=Math.ceil(maxV/10)*10+10;
   const yMin=Math.max(0,Math.floor((Math.min(...allVals.filter(v=>v>0),yMax-30))/10)*10-10);
@@ -453,17 +454,7 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel){
     swlBars+=`<text x="${(x+bW/2).toFixed(1)}" y="${(y-3).toFixed(1)}" text-anchor="middle" font-size="7" fill="${col}" font-weight="bold">${v.toFixed(0)}</text>`;
   });
 
-  // Lp line (red diamond markers)
-  let lpPath="", lpDots="";
-  const lpPts=lpArr.map((v,i)=>({x:xPx(i)+bW/2, y:yPx(v)}));
-  lpPts.forEach((pt,i)=>{
-    if(i>0){
-      const pp=lpPts[i-1];
-      lpPath+=`<line x1="${pp.x.toFixed(1)}" y1="${pp.y.toFixed(1)}" x2="${pt.x.toFixed(1)}" y2="${pt.y.toFixed(1)}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4,2"/>`;
-    }
-    lpDots+=`<polygon points="${pt.x.toFixed(1)},${(pt.y-5).toFixed(1)} ${(pt.x+4).toFixed(1)},${pt.y.toFixed(1)} ${pt.x.toFixed(1)},${(pt.y+5).toFixed(1)} ${(pt.x-4).toFixed(1)},${pt.y.toFixed(1)}" fill="#c0392b"/>`;
-    lpDots+=`<text x="${(pt.x+6).toFixed(1)}" y="${(pt.y+3).toFixed(1)}" font-size="6.5" fill="#c0392b" font-weight="bold">${lpArr[i].toFixed(0)}</text>`;
-  });
+  // (Lp line removed — this figure shows Sound Power Level only)
 
   // X-axis band labels
   let xLabels="";
@@ -484,8 +475,6 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel){
     <line x1="${padL}" y1="${padT+chartH}" x2="${W-padR}" y2="${padT+chartH}" stroke="#555" stroke-width="1"/>
     <!-- Bars -->
     ${swlBars}
-    <!-- Lp line -->
-    ${lpPath}${lpDots}
     <!-- Y labels -->
     ${yLabels}
     <!-- X labels -->
@@ -495,11 +484,8 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel){
     <text x="${(padL+chartW/2).toFixed(1)}" y="${(H-4).toFixed(1)}" text-anchor="middle" font-size="8" fill="#444">Octave Band Centre Frequency (Hz)</text>
     <!-- Legend -->
     <!-- Coloured band legend swatches -->
-    ${BAR_COLORS.map((col,i)=>`<rect x="${(W-padR-130+i*8)}" y="${padT+2}" width="7" height="11" fill="${col}" opacity="0.9" rx="1"/>`).join("")}
-    <text x="${W-padR-130+BAR_COLORS.length*8+4}" y="${padT+11}" font-size="7.5" fill="#333">SWL — Sound Power Level</text>
-    <line x1="${W-padR-130}" y1="${padT+22}" x2="${W-padR-119}" y2="${padT+22}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4,2"/>
-    <polygon points="${W-padR-124.5},${padT+17} ${W-padR-120.5},${padT+22} ${W-padR-124.5},${padT+27} ${W-padR-128.5},${padT+22}" fill="#c0392b"/>
-    <text x="${W-padR-116}" y="${padT+25}" font-size="7.5" fill="#c0392b">Lp — Sound Pressure Level</text>
+    ${BAR_COLORS.map((col,i)=>`<rect x="${(W-padR-175+i*8)}" y="${padT+2}" width="7" height="11" fill="${col}" opacity="0.9" rx="1"/>`).join("")}
+    <text x="${W-padR-175+BAR_COLORS.length*8+4}" y="${padT+11}" font-size="7.5" fill="#333">SWL — Sound Power Level</text>
   </svg>
 </div>`;
 }
@@ -1470,6 +1456,85 @@ function buildNCCurveGraph(allPathResults, reqNC=50){
 }
 
 /**
+ * buildDBALimitGraph — used when the rating method is a dB(A) limit.
+ * Plots the calculated Lp of each path plus ONE limit line: the per-band Lp that corresponds
+ * to the dB(A) limit  (Lp_limit(f) = limit − A(f)), the same basis used for "Additional dB Reduction Required".
+ */
+function buildDBALimitGraph(allPathResults, limitDBA=65){
+  const SW=770, SH=320;
+  const padL=55, padR=190, padT=30, padB=55;
+  const cW=SW-padL-padR, cH=SH-padT-padB;
+  const freqLabels=["63","125","250","500","1k","2k","4k","8k"];
+  const limArr=A_WEIGHT.map(a=>limitDBA-a);
+  const allV=[...limArr,...Object.values(allPathResults).flat()].filter(v=>!isNaN(v));
+  const yMin=0, yMax=Math.max(100,Math.ceil(Math.max(...allV)/10)*10);
+  const yRange=yMax-yMin;
+  function xPx(i){ return padL+i*(cW/(BANDS.length-1)); }
+  function yPx(v){ return padT+cH-((v-yMin)/yRange)*cH; }
+  const clampV=v=>Math.max(yMin,Math.min(v,yMax));
+
+  let grid="";
+  for(let v=0;v<=yMax;v+=10){
+    const y=yPx(v);
+    grid+=`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${padL+cW}" y2="${y.toFixed(1)}" stroke="#e0e0e0" stroke-width="${v%20===0?1:0.5}"/>`;
+    grid+=`<text x="${padL-4}" y="${(y+3.5).toFixed(1)}" text-anchor="end" font-size="8" fill="#444">${v}</text>`;
+  }
+  for(let i=0;i<BANDS.length;i++){
+    const x=xPx(i);
+    grid+=`<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT+cH}" stroke="#e0e0e0" stroke-width="0.5"/>`;
+    grid+=`<text x="${x.toFixed(1)}" y="${(padT+cH+14).toFixed(1)}" text-anchor="middle" font-size="8" fill="#333">${freqLabels[i]}</text>`;
+  }
+
+  // single limit line (dark blue, solid) with per-band value labels
+  const limPts=limArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(clampV(v)).toFixed(1)}`).join(" ");
+  let limLine=`<polyline points="${limPts}" fill="none" stroke="#1e3a5f" stroke-width="2.6"/>`;
+  limArr.forEach((v,i)=>{
+    limLine+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(clampV(v)).toFixed(1)}" r="3" fill="#1e3a5f" stroke="#fff" stroke-width="0.8"/>`;
+    limLine+=`<text x="${xPx(i).toFixed(1)}" y="${(yPx(clampV(v))+(i===0?-7:13)).toFixed(1)}" text-anchor="middle" font-size="7" fill="#1e3a5f" font-weight="bold">${(Math.round(v*10)/10).toFixed(1)}</text>`;
+  });
+
+  const pathColors=["#f43f5e","#22c55e","#a855f7","#f97316","#3b82f6","#06b6d4"];
+  let lpLines="";
+  Object.entries(allPathResults).forEach(([pathKey,lpArr],pi)=>{
+    const col=pathColors[pi%pathColors.length];
+    const pts=lpArr.map((v,i)=>`${xPx(i).toFixed(1)},${yPx(clampV(v)).toFixed(1)}`).join(" ");
+    lpLines+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpArr.forEach((v,i)=>{
+      lpLines+=`<circle cx="${xPx(i).toFixed(1)}" cy="${yPx(clampV(v)).toFixed(1)}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    });
+    const lY=padT+12+(pi+1)*17, lgX=padL+cW+20;
+    lpLines+=`<line x1="${lgX}" y1="${lY}" x2="${lgX+18}" y2="${lY}" stroke="${col}" stroke-width="2.2" stroke-dasharray="7,3"/>`;
+    lpLines+=`<circle cx="${lgX+9}" cy="${lY}" r="3.5" fill="${col}" stroke="#fff" stroke-width="0.8"/>`;
+    lpLines+=`<text x="${lgX+22}" y="${lY+4}" font-size="7.5" fill="${col}" font-weight="bold">${PATH_SHORT[pathKey]||pathKey}</text>`;
+  });
+  const lgX0=padL+cW+20, lY0=padT+12;
+  const legend=`<line x1="${lgX0}" y1="${lY0}" x2="${lgX0+18}" y2="${lY0}" stroke="#1e3a5f" stroke-width="2.6"/>
+    <circle cx="${lgX0+9}" cy="${lY0}" r="3" fill="#1e3a5f" stroke="#fff" stroke-width="0.8"/>
+    <text x="${lgX0+22}" y="${lY0+4}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Limit ${limitDBA} dB(A)</text>`;
+
+  return `
+<div style="margin:8px 0 14px;page-break-inside:avoid">
+  <div style="font-family:'Times New Roman',serif;font-size:8.5pt;font-weight:bold;color:#1e3a5f;margin-bottom:3px;text-align:center">
+    Fig. 3 — Calculated Sound Pressure Levels vs. dB(A) Limit &nbsp;|&nbsp; Required: ${limitDBA} dB(A)
+  </div>
+  <svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH}" style="max-width:100%;height:auto;display:block;margin:0 auto;border:1.5px solid #bfdbfe;background:#f8fafc">
+    ${grid}
+    <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+cH}" stroke="#334155" stroke-width="1.2"/>
+    <line x1="${padL}" y1="${padT+cH}" x2="${padL+cW}" y2="${padT+cH}" stroke="#334155" stroke-width="1.2"/>
+    ${limLine}
+    ${lpLines}
+    <text x="${padL-40}" y="${padT+cH/2}" transform="rotate(-90,${padL-40},${padT+cH/2})" text-anchor="middle" font-size="8.5" fill="#334155">Sound Pressure Level, Lp (dB)</text>
+    <text x="${padL+cW/2}" y="${SH-8}" text-anchor="middle" font-size="8.5" fill="#334155">Octave Band Centre Frequency (Hz)</text>
+    <text x="${padL+cW+20}" y="${padT-8}" font-size="7.5" fill="#1e3a5f" font-weight="bold">Legend:</text>
+    ${legend}
+  </svg>
+  <div style="font-size:7.5pt;color:#555;font-style:italic;text-align:center;margin-top:2px">
+    Limit line = per-band Lp equivalent to ${limitDBA} dB(A):  Lp(f) = ${limitDBA} − A(f).  Where a path line is above it, additional reduction is required.
+  </div>
+</div>`;
+}
+
+/**
  * buildNRCurveGraph — NR curves with measured Lp plotted
  */
 function buildNRCurveGraph(allPathResults, reqNR=50){
@@ -1612,6 +1677,20 @@ th{background:#1e3a5f;color:#fff;font-weight:bold;text-align:center;font-size:8p
 const TOTAL_COLS = 13;
 const N_BANDS    = 8;
 
+/* A noise path is "considered" only when sound-power data was entered for it.
+   Paths with no input (all-zero SWL) are left out of every report. If NO path has data,
+   fall back to all paths so the report is never empty. */
+function pathHasData(form){
+  if(!form) return false;
+  const gens=(Array.isArray(form.generators)&&form.generators.length)?form.generators:[form.generator||{}];
+  return gens.some(g=>BAND_KEYS.some(k=>Number(g?.swl?.[k])||Number(g?.rawBand?.[k])||0));
+}
+function pickActivePaths(ORDER,allForms,isPump){
+  const base=ORDER.filter(p=>allForms[p]&&!(isPump&&DUCT_PATHS.includes(p)));
+  const withData=base.filter(p=>pathHasData(allForms[p]));
+  return withData.length?withData:base;
+}
+
 function combineEquipmentSWL(generators){
   if(!generators||!generators.length) return Object.fromEntries(BAND_KEYS.map(k=>[k,0]));
   if(generators.length===1) return Object.fromEntries(BAND_KEYS.map(k=>[k,Number(generators[0].swl?.[k])||0]));
@@ -1662,16 +1741,15 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   const erlArr = isDuct&&Number(erl.width_mm)&&Number(erl.height_mm)
     ? (calcERL(Number(erl.width_mm),Number(erl.height_mm))||Z8) : Z8;
 
+  // Distance / room correction — SAME as the form calculation (calcLiveReceiverLp):
+  // Space-Room (Schultz) or Distance-Effect, chosen by roomOrDistance — applies to duct paths too.
   let distArr=Z8, distLabel="";
-  if(isDuct){
-    distArr=BANDS.map(()=>-5);
-    distLabel="Distance Correction (r=1m, Q=4)  10·Log(Q/4πr²) = -5 dB";
-  } else if(useRoom){
-    const S=liveSchultzOffsets(Number(rm.length_m)||1,Number(rm.width_m)||1,Number(rm.height_m)||1,Number(rm.distance_m)||1);
+  if(useRoom){
+    const S=liveSchultzOffsets(rm.length_m,rm.width_m,rm.height_m,rm.distance_m);
     distArr=Array.isArray(S)?S:Z8;
     distLabel=`Room Correction — Schultz method (r = ${rm.distance_m||"–"} m)`;
   } else {
-    const deObj=calcDistanceEffect(Number(de.distance_m)||1,Number(de.directivity)||2);
+    const deObj=calcDistanceEffect(de.distance_m,de.directivity);
     distArr=deObj?BAND_KEYS.map(k=>Number(deObj[k])||0):Z8;
     distLabel=`Distance Effect  r=${de.distance_m||"–"} m, Q=${de.directivity||"–"}  [10·Log(Q/4πr²)]`;
   }
@@ -1682,12 +1760,14 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
       const lined=d.lining==="lined";
       const lbl=d.label||`Duct ${di+1}`;
       const type=lined?"Lined":"Unlined";
+      // Values below are exactly what the form calculation applies (calcLiveReceiverLp):
+      // only a LINED duct contributes straight-duct IL; elbow IL is added as-is.
       const sIL=lined
-        ?calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA)
-        :calcUnlinedIL(d.width_mm,d.height_mm,d.length_m);
+        ?(calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA)||Z8)
+        :Z8;
       const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
-      if(sIL) ductRows.push({label:`${lbl} — ${type} Duct IL`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
-      if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:true});
+      ductRows.push({label:`${lbl} — ${type} Duct IL${lined?"":" (no IL applied)"}`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
+      if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:false});
     });
   }
 
@@ -1711,6 +1791,8 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
 
   const rvcArr=isRW?(calcRockwoolRVC(rw.length_m,rw.width_m,rw.height_m,rw.alpha||{})||Z8):Z8;
   const hasRVC=rvcArr.some(v=>v!==0);
+  // Width / Height / Length columns are shown only when some row really carries those values
+  const showDims = ductRows.some(dr=>dr.w||dr.h||dr.l) || hasRVC;
 
   const lpBefore = BAND_KEYS.map((k,i)=>(Number(liveLp[k])||0)+(hasAtt?attILArr[i]:0));
   const lpAfter  = BAND_KEYS.map(k=>Number(liveLp[k])||0);
@@ -1746,7 +1828,9 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
       const txt=isNaN(n)||n===undefined?"—":neg?`(${Math.abs(n).toFixed(1)})`:n.toFixed(1);
       return c(bold?`<b>${txt}</b>`:txt, cls);
     }).join("");
-    return `<tr>${cl(bold?`<b>${label}</b>`:label,cls)}${c(wv??"",cls)}${c(hv??"",cls)}${c(lv??"",cls)}${c(stc??"",cls)}${bCells}</tr>`;
+    const lbl=cl(bold?`<b>${label}</b>`:label,cls,showDims?1:4);
+    const dims=showDims?`${c(wv??"",cls)}${c(hv??"",cls)}${c(lv??"",cls)}`:"";
+    return `<tr>${lbl}${dims}${c(stc??"",cls)}${bCells}</tr>`;
   }
 
   function spanRow(html, cls=""){
@@ -1829,7 +1913,7 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   } else if(ncNrChoice === "NR"){
     perSheetCurve = buildNRCurveGraph(perSheetLp, reqNR);
   } else {
-    perSheetCurve = buildNCCurveGraph(perSheetLp, reqNC) + buildNRCurveGraph(perSheetLp, reqNR);
+    perSheetCurve = buildDBALimitGraph(perSheetLp, reqDBA);   // dB(A) limit: single limit line, no NC / NR curves
   }
 
   const colGroup=`<colgroup>
@@ -1847,9 +1931,12 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   </th>
 </tr>
 <tr>
-  ${th("Description")}${th("Width\n(mm)")}${th("Height\n(mm)")}${th("Length (M)\n/ No.")}${th("STC")}
+  ${showDims?`${th("Description")}${th("Width\n(mm)")}${th("Height\n(mm)")}${th("Length (M)\n/ No.")}`:th("Description",4)}${th("STC")}
   ${BANDS.map(b=>th(b+" Hz")).join("")}
 </tr>`;
+
+  // Receiver-location note sits above the calculation rows
+  mainRows+=spanRow(recLocNote,"lgy");
 
   if(isDuct){
     mainRows+=dataRow(swlRowLabel,"","","","",swlArr,"bold",false,true);
@@ -1858,9 +1945,9 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
       mainRows+=dataRow(`End Reflection Loss — W=${erl.width_mm||"–"} mm, H=${erl.height_mm||"–"} mm`,erl.width_mm||"",erl.height_mm||"","1","",erlArr,"",true);
     }
     mainRows+=dataRow(distLabel,"","","","",distArr);
-    mainRows+=spanRow(recLocNote,"lgy");
     if(showAWeight){ mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT); }
-    mainRows+=`
+    // room rows only when the Space-Room effect is used
+    if(useRoom) mainRows+=`
 <tr class="lgy">
   <td class="l it" style="font-size:8pt">Room Length</td>
   <td class="c it" style="font-size:8pt">${rm.length_m||"–"} M</td>
@@ -1872,12 +1959,11 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   <td class="l it" style="font-size:8pt">Room Width</td>
   <td class="c it" style="font-size:8pt">${rm.width_m||"–"} M</td>
   <td class="l it" colspan="2" style="font-size:8pt">Distance to receiver</td>
-  <td class="c it" style="font-size:8pt">1 M (from louvre)</td>
+  <td class="c it" style="font-size:8pt">${rm.distance_m||"–"} M</td>
   ${BANDS.map(()=>`<td class="lgy"></td>`).join("")}
 </tr>`;
     mainRows+=dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,"ayl",false,true);
     if(showAWeight){
-      mainRows+=dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandB,"lgy");
       mainRows+=`<tr class="ayl">
   <td class="l bold ayl" colspan="5" style="overflow:hidden">
     <b>Total dB(A) — Logarithmic Addition</b>
@@ -1896,10 +1982,8 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
       mainRows+=dataRow(`Room Volume Correction  [10·log(V)−10·log(RT)−14]  V=${vol} m³`,rw.width_m||"",rw.height_m||"",rw.length_m||"","",rvcArr);
     }
     if(showAWeight){ mainRows+=dataRow("A-Weighting Correction","","","","",A_WEIGHT); }
-    mainRows+=spanRow(recLocNote,"lgy");
     mainRows+=dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,"ayl",false,true);
     if(showAWeight){
-      mainRows+=dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandB,"lgy");
       mainRows+=`<tr class="ayl">
   <td class="l bold ayl" colspan="5" style="overflow:hidden">
     <b>Total dB(A) — Logarithmic Addition</b>
@@ -1925,26 +2009,25 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   <table>${colGroup}
   <thead>
   <tr>
-    ${th("Combination of Path Results — Logarithmic Addition",2)}
-    ${th("")}${th("")}${th("")}
+    ${th("Combination of Path Results — Logarithmic Addition",5)}
     ${th("Octave Band Frequency (Hz)",N_BANDS)}
   </tr>
   <tr>
-    ${th("PATH #")}${th("Description")}${th("")}${th("")}${th("")}
+    ${th("PATH #")}${th("Description",4)}
     ${BANDS.map(b=>th(b)).join("")}
   </tr>
   </thead>
   <tbody>
   <tr>
-    ${c(pathNum)}${cl(PATH_LABEL[path]||path)}${c("")}${c("")}${c("")}
+    ${c(pathNum)}${cl(PATH_LABEL[path]||path,"",4)}
     ${lpBefore.map(v=>c(v.toFixed(1))).join("")}
   </tr>
   <tr>
-    ${cl("Total Lp at Receiver Location","",2)}${c("")}${c("")}${c("")}
-    ${lpBefore.map(v=>c(v.toFixed(1))).join("")}
+    ${cl(ncNrChoice==="dBA"?"Total Lp + A-Weighting at Receiver Location (dB(A))":"Total Lp at Receiver Location","",5)}
+    ${(ncNrChoice==="dBA"?dbaPerBandB:lpBefore).map(v=>c(v.toFixed(1))).join("")}
   </tr>
   <tr class="yl">
-    ${cl("<b>Additional dB Reduction Required</b>","bold yl",2)}${c("","yl")}${c("","yl")}${c("","yl")}
+    ${cl("<b>Additional dB Reduction Required</b>","bold yl",5)}
     ${(ncNrChoice==="NC"
       ?ncCrit.map((cv,i)=>{ const r=r1(lpBefore[i]-cv); return c(r>0?r.toFixed(1):"0","bold yl"); })
       :ncNrChoice==="NR"
@@ -1953,12 +2036,11 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
     ).join("")}
   </tr>
   <tr>
-    ${cl("Required Noise Level @ 1m","",2)}${c("")}${c("")}${c("")}
+    ${cl("Required Noise Level @ 1m","",5)}
     ${Array(N_BANDS-1).fill(c("")).join("")}${c(`<b>${reqLabel}</b>`,"bold")}
   </tr>
   <tr>
-    ${cl("<b>Calculated Noise Level at Receiver (1m) — WITHOUT Sound Attenuator</b>","bold rd",2)}
-    ${c("","rd")}${c("","rd")}${c("","rd")}
+    ${cl("<b>Calculated Noise Level at Receiver (1m) — WITHOUT Sound Attenuator</b>","bold rd",5)}
     ${Array(N_BANDS-1).fill(c("","rd")).join("")}
     ${c(`<b>${finalLabel}</b>`,"bold rd")}
   </tr>
@@ -2043,7 +2125,7 @@ export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentT
   const eqType=equipmentType||(allForms[Object.keys(allForms)[0]]?.equipmentType)||"DG";
   const isPump = eqType === "Pump";
   const ORDER=["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
-  const active=ORDER.filter(p=>allForms[p]&&!(isPump&&DUCT_PATHS.includes(p)));
+  const active=pickActivePaths(ORDER,allForms,isPump);
   const sheets=active.map((p,i)=>buildSinglePathHTML(allForms[p],allLiveLp[p]||{},project,i+1)).join("\n");
 
   const allPathLp={};
@@ -2056,14 +2138,24 @@ export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentT
     allPathLp[p]=BAND_KEYS.map((k,i)=>(Number(liveLp[k])||0)+(hasAtt?attILArr[i]:0));
   });
 
-  const ncGraph = buildNCCurveGraph(allPathLp);
-  const nrGraph = buildNRCurveGraph(allPathLp);
+  // Rating method of the report — when a dB(A) limit is used, plot one limit line instead of NC / NR curves
+  const firstRec = allForms[active[0]]?.receiver || {};
+  const ratingMode = firstRec.ncNrChoice || "NC";
+  const isDBAMode = ratingMode === "dBA";
+  const isNRMode  = ratingMode === "NR";
+  // Only the graph for the selected rating method is generated
+  const ncGraph = isDBAMode ? buildDBALimitGraph(allPathLp, Number(firstRec.required_dba)||65)
+                : isNRMode  ? ""
+                : buildNCCurveGraph(allPathLp, Number(firstRec.requiredNC)||50);
+  const nrGraph = isNRMode  ? buildNRCurveGraph(allPathLp, Number(firstRec.requiredNR)||50) : "";
 
   const date = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
   const calcToolLabel = isPump ? "Pump Acoustic Calculator" : "DG-SARIA Acoustic Calculator";
-  const curveTitle = isPump
-    ? "PUMP ACOUSTIC CRITERIA — NC &amp; NR CURVE ANALYSIS"
-    : "ACOUSTIC CRITERIA — NC &amp; NR CURVE ANALYSIS";
+  const curveTitle = isDBAMode
+    ? (isPump ? "PUMP ACOUSTIC CRITERIA — dB(A) LIMIT ANALYSIS" : "ACOUSTIC CRITERIA — dB(A) LIMIT ANALYSIS")
+    : isPump
+    ? `PUMP ACOUSTIC CRITERIA — ${isNRMode?"NR":"NC"} CURVE ANALYSIS`
+    : `ACOUSTIC CRITERIA — ${isNRMode?"NR":"NC"} CURVE ANALYSIS`;
 
   const curvePage=`
 <div class="pg"></div>
@@ -2082,7 +2174,9 @@ export function buildCombinedHTMLReport(allForms, allLiveLp, project, equipmentT
     </table>
   </div>
   <p style="font-size:8pt;margin:0 0 8px;color:#555;font-style:italic">
-    The following NC and NR curve graphs plot all calculated sound pressure levels (Lp) for each active noise path against the standard criteria curves.
+    ${isDBAMode
+      ? "The following graph plots the calculated sound pressure levels (Lp) for each active noise path against the per-band levels equivalent to the required dB(A) limit."
+      : `The following ${isNRMode?"NR (Noise Rating)":"NC (Noise Criteria)"} curve graph plots all calculated sound pressure levels (Lp) for each active noise path against the standard criteria curves.`}
     The calculated Lp should fall at or below the required criterion level.
   </p>
   ${ncGraph}
@@ -2167,10 +2261,12 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
 
   function dataRow(label,wv,hv,lv,stc,arr,shade2=null,neg=false,bold=false){
     return mkRow([
-      mkCell([para([run(label,{bold,size:14})],{align:AlignmentType.LEFT})],{shade:shade2||WHT}),
-      mkCell(String(wv??""),{shade:shade2||WHT,size:14}),
-      mkCell(String(hv??""),{shade:shade2||WHT,size:14}),
-      mkCell(String(lv??""),{shade:shade2||WHT,size:14}),
+      mkCell([para([run(label,{bold,size:14})],{align:AlignmentType.LEFT})],{shade:shade2||WHT,span:showDims?1:4}),
+      ...(showDims?[
+        mkCell(String(wv??""),{shade:shade2||WHT,size:14}),
+        mkCell(String(hv??""),{shade:shade2||WHT,size:14}),
+        mkCell(String(lv??""),{shade:shade2||WHT,size:14}),
+      ]:[]),
       mkCell(String(stc??""),{shade:shade2||WHT,size:14,bold:!!stc}),
       ...arr.map(v=>{
         const n=Number(v);
@@ -2187,7 +2283,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
   const eqType=equipmentType||(allForms[Object.keys(allForms)[0]]?.equipmentType)||"DG";
   const isPump = eqType === "Pump";
   const ORDER=["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
-  const active=ORDER.filter(p=>allForms[p]&&!(isPump&&DUCT_PATHS.includes(p)));
+  const active=pickActivePaths(ORDER,allForms,isPump);
   const allChildren=[];
   const dateStr=new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
   const calcToolLabel = isPump ? "Pump Acoustic Calculator" : "DG-SARIA Acoustic Calculator";
@@ -2228,9 +2324,8 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
       ?(calcERL(Number(erl.width_mm),Number(erl.height_mm))||Z8):Z8;
 
     let distArr=Z8,distLabel="";
-    if(isDuct){ distArr=BANDS.map(()=>-5); distLabel="Distance Correction (r=1m, Q=4) = -5 dB"; }
-    else if(useRoom){ const S=liveSchultzOffsets(Number(rm.length_m)||1,Number(rm.width_m)||1,Number(rm.height_m)||1,Number(rm.distance_m)||1); distArr=Array.isArray(S)?S:Z8; distLabel=`Room Correction — Schultz method (r=${rm.distance_m||"–"} m)`; }
-    else { const deObj=calcDistanceEffect(Number(de.distance_m)||1,Number(de.directivity)||2); distArr=deObj?BAND_KEYS.map(k=>Number(deObj[k])||0):Z8; distLabel=`Distance Effect r=${de.distance_m||"–"} m, Q=${de.directivity||"–"}`; }
+    if(useRoom){ const S=liveSchultzOffsets(rm.length_m,rm.width_m,rm.height_m,rm.distance_m); distArr=Array.isArray(S)?S:Z8; distLabel=`Room Correction — Schultz method (r=${rm.distance_m||"–"} m)`; }
+    else { const deObj=calcDistanceEffect(de.distance_m,de.directivity); distArr=deObj?BAND_KEYS.map(k=>Number(deObj[k])||0):Z8; distLabel=`Distance Effect r=${de.distance_m||"–"} m, Q=${de.directivity||"–"}`; }
 
     const ductRows=[];
     if(isDuct){
@@ -2238,10 +2333,10 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
         const lined=d.lining==="lined";
         const lbl=d.label||`Duct ${di+1}`;
         const type=lined?"Lined":"Unlined";
-        const sIL=lined?calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA):calcUnlinedIL(d.width_mm,d.height_mm,d.length_m);
+        const sIL=lined?(calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA)||Z8):Z8;
         const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
-        if(sIL) ductRows.push({label:`${lbl} — ${type} Duct IL`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
-        if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:true});
+        ductRows.push({label:`${lbl} — ${type} Duct IL${lined?"":" (no IL applied)"}`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
+        if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:false});
       });
     }
 
@@ -2253,6 +2348,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
 
     const rvcArr=isRW?(calcRockwoolRVC(rw.length_m,rw.width_m,rw.height_m,rw.alpha||{})||Z8):Z8;
     const hasRVC=rvcArr.some(v=>v!==0);
+    const showDims=ductRows.some(dr=>dr.w||dr.h||dr.l)||hasRVC;   // W/H/L columns only when values exist
     const lpBefore=BAND_KEYS.map((k,i)=>(Number(liveLp[k])||0)+(hasAtt?attILArr[i]:0));
     const lpAfter=BAND_KEYS.map(k=>Number(liveLp[k])||0);
     const dbaB=totalDBA(lpBefore),dbaA=totalDBA(lpAfter);
@@ -2300,17 +2396,19 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     const tblRows=[];
     tblRows.push(mkRow([hCell(`Path ${pathNum} | ${PATH_LABEL[path]||path}`,GY,TOTAL_COLS)]));
     tblRows.push(mkRow([
-      hCell("Description"),hCell("Width\n(mm)"),hCell("Height\n(mm)"),hCell("Length\n/ No."),hCell("STC"),
+      ...(showDims?[hCell("Description"),hCell("Width\n(mm)"),hCell("Height\n(mm)"),hCell("Length\n/ No.")]:[hCell("Description",GY,4)]),hCell("STC"),
       ...BANDS.map(b=>hCell(`${b}\nHz`)),
     ]));
+
+    tblRows.push(fullSpan(recLocNoteW,LGY));   // receiver note above the calculation rows
 
     if(isDuct){
       tblRows.push(dataRow(swlRowLabel,"","","","",swlArr,GY,false,true));
       ductRows.forEach(dr=>tblRows.push(dataRow(dr.label,dr.w,dr.h,dr.l,"",dr.vals,null,dr.neg)));
       if(erlArr.some(v=>v!==0)) tblRows.push(dataRow(`End Reflection Loss W=${erl.width_mm||"–"}mm H=${erl.height_mm||"–"}mm`,erl.width_mm||"",erl.height_mm||"","1","",erlArr,null,true));
       tblRows.push(dataRow(distLabel,"","","","",distArr));
-      tblRows.push(fullSpan(recLocNoteW,LGY));
       if(showAWeight) tblRows.push(dataRow("A-Weighting Correction","","","","",A_WEIGHT));
+      if(useRoom){   // room rows only when Space-Room effect is used
       tblRows.push(mkRow([
         mkCell([para([run("Room Length",{size:14,italic:true})],{align:AlignmentType.LEFT})],{shade:LGY}),
         mkCell(`${rm.length_m||"–"} M`,{shade:LGY,size:13}),
@@ -2322,12 +2420,12 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
         mkCell([para([run("Room Width",{size:14,italic:true})],{align:AlignmentType.LEFT})],{shade:LGY}),
         mkCell(`${rm.width_m||"–"} M`,{shade:LGY,size:13}),
         mkCell([para([run("Distance to receiver",{size:13,italic:true})],{align:AlignmentType.LEFT})],{shade:LGY,span:2}),
-        mkCell("1 M (from louvre)",{shade:LGY,size:13}),
+        mkCell(`${rm.distance_m||"–"} M`,{shade:LGY,size:13}),
         ...Array(N_BANDS).fill(null).map(()=>mkCell("",{shade:LGY})),
       ]));
+      }
       tblRows.push(dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,AYL,false,true));
       if(showAWeight){
-        tblRows.push(dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandBW,LGY));
         tblRows.push(mkRow([
           mkCell([para([run("Total dB(A) — Logarithmic Addition  [10·log₁₀(Σ 10^((Lp+A)/10))]",{bold:true,size:14})],{align:AlignmentType.LEFT})],{shade:AYL,span:5}),
           ...Array(N_BANDS-1).fill(null).map(()=>mkCell("",{shade:AYL})),
@@ -2340,10 +2438,8 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
       if(hasTL) tblRows.push(dataRow(tlLabel,"","","",stcVal,tlArr,AYL));
       if(hasRVC){ const vol=((rw.length_m||0)*(rw.width_m||0)*(rw.height_m||0)).toFixed(1); tblRows.push(dataRow(`Room Volume Correction V=${vol} m³`,rw.width_m||"",rw.height_m||"",rw.length_m||"","",rvcArr)); }
       if(showAWeight) tblRows.push(dataRow("A-Weighting Correction","","","","",A_WEIGHT));
-      tblRows.push(fullSpan(recLocNoteW,LGY));
       tblRows.push(dataRow("RESULTANT SOUND PRESSURE LEVEL @ 1m — Without Sound Attenuator","","","","",lpBefore,AYL,false,true));
       if(showAWeight){
-        tblRows.push(dataRow("Lp + A-Weighting per Band  [Lp(i) + A(i)]","","","","",dbaPerBandBW,LGY));
         tblRows.push(mkRow([
           mkCell([para([run("Total dB(A) — Logarithmic Addition  [10·log₁₀(Σ 10^((Lp+A)/10))]",{bold:true,size:14})],{align:AlignmentType.LEFT})],{shade:AYL,span:5}),
           ...Array(N_BANDS-1).fill(null).map(()=>mkCell("",{shade:AYL})),
@@ -2355,13 +2451,12 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     allChildren.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:tblRows}),sp());
 
     const combRows=[
-      mkRow([hCell("Combination of Path Results — Logarithmic Addition",GY,2),hCell("",GY,3),hCell("Octave Band Frequency (Hz)",GY,N_BANDS)]),
-      mkRow([hCell("PATH #"),hCell("Description"),hCell(""),hCell(""),hCell(""),...BANDS.map(b=>hCell(b))]),
-      mkRow([mkCell(String(pathNum)),mkCell([para([run(PATH_LABEL[path]||path,{size:14})],{align:AlignmentType.LEFT})]),mkCell(""),mkCell(""),mkCell(""),...lpBefore.map(v=>mkCell(v.toFixed(1)))]),
-      mkRow([mkCell([para([run("Total Lp at Receiver Location",{size:14})],{align:AlignmentType.LEFT})],{span:2}),mkCell(""),mkCell(""),mkCell(""),...lpBefore.map(v=>mkCell(v.toFixed(1)))]),
+      mkRow([hCell("Combination of Path Results — Logarithmic Addition",GY,5),hCell("Octave Band Frequency (Hz)",GY,N_BANDS)]),
+      mkRow([hCell("PATH #"),hCell("Description",GY,4),...BANDS.map(b=>hCell(b))]),
+      mkRow([mkCell(String(pathNum)),mkCell([para([run(PATH_LABEL[path]||path,{size:14})],{align:AlignmentType.LEFT})],{span:4}),...lpBefore.map(v=>mkCell(v.toFixed(1)))]),
+      mkRow([mkCell([para([run(ncNrChoice==="dBA"?"Total Lp + A-Weighting at Receiver Location (dB(A))":"Total Lp at Receiver Location",{size:14})],{align:AlignmentType.LEFT})],{span:5}),...(ncNrChoice==="dBA"?dbaPerBandBW:lpBefore).map(v=>mkCell(v.toFixed(1)))]),
       mkRow([
-        mkCell([para([run("Additional dB Reduction Required",{bold:true,size:14})],{align:AlignmentType.LEFT})],{shade:YEL,span:2}),
-        mkCell("",{shade:YEL}),mkCell("",{shade:YEL}),mkCell("",{shade:YEL}),
+        mkCell([para([run("Additional dB Reduction Required",{bold:true,size:14})],{align:AlignmentType.LEFT})],{shade:YEL,span:5}),
         ...(ncNrChoice==="NC"
           ?ncCrit.map((cv,i)=>mkCell(r1(lpBefore[i]-cv)>0?String(r1(lpBefore[i]-cv).toFixed(1)):"0",{shade:YEL,bold:true,size:14}))
           :ncNrChoice==="NR"
@@ -2369,10 +2464,9 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
           :lpBefore.map((v,i)=>mkCell(r1(v+A_WEIGHT[i]-reqDBA)>0?String(r1(v+A_WEIGHT[i]-reqDBA).toFixed(1)):"0",{shade:YEL,bold:true,size:14}))
         ),
       ]),
-      mkRow([mkCell([para([run("Required Noise Level @ 1m",{size:14})],{align:AlignmentType.LEFT})],{span:2}),mkCell(""),mkCell(""),mkCell(""),...Array(N_BANDS-1).fill(null).map(()=>mkCell("")),mkCell(reqLabel,{bold:true,size:14})]),
+      mkRow([mkCell([para([run("Required Noise Level @ 1m",{size:14})],{align:AlignmentType.LEFT})],{span:5}),...Array(N_BANDS-1).fill(null).map(()=>mkCell("")),mkCell(reqLabel,{bold:true,size:14})]),
       mkRow([
-        mkCell([para([run("Calculated Noise Level at Receiver (1m) — WITHOUT Sound Attenuator",{bold:true,size:14})],{align:AlignmentType.LEFT})],{shade:RED,span:2}),
-        mkCell("",{shade:RED}),mkCell("",{shade:RED}),mkCell("",{shade:RED}),
+        mkCell([para([run("Calculated Noise Level at Receiver (1m) — WITHOUT Sound Attenuator",{bold:true,size:14})],{align:AlignmentType.LEFT})],{shade:RED,span:5}),
         ...Array(N_BANDS-1).fill(null).map(()=>mkCell("",{shade:RED})),
         mkCell(finalLabel,{shade:RED,bold:true,color:"9C0006",size:14}),
       ]),
@@ -2450,7 +2544,7 @@ export function DownloadModal({ onClose, allForms, allLiveLp, project, equipment
   const eqType=equipmentType||(allForms[Object.keys(allForms)[0]]?.equipmentType)||"DG";
   const isPump = eqType === "Pump";
   const ORDER=["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
-  const active=ORDER.filter(p=>allForms[p]&&!(isPump&&DUCT_PATHS.includes(p)));
+  const active=pickActivePaths(ORDER,allForms,isPump);
 
   const previewHtml=useMemo(()=>{
     if(prevPath&&allForms[prevPath]){

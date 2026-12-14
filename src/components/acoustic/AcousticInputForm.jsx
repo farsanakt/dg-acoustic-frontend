@@ -27,6 +27,8 @@ const NOISE_INPUT_TYPES = [
 const DISTANCE_MODES = ["spl_db","spl_dba"];
 
 function round1(n) { return Math.round(n * 10) / 10; }
+// Display helper: max 2 decimal places, trailing zeros dropped (display only — never used in calculations)
+function d2(n) { const x = Number(n); return isFinite(x) ? Math.round(x * 100) / 100 : n; }
 // Display helper: show 2 decimal places for visual output only
 function fmt2(n) { return (Math.round(n * 100) / 100).toFixed(2); }
 
@@ -55,7 +57,7 @@ const tdS = { border:"1px solid #E2E8F0", padding:"6px 8px", textAlign:"center",
 function ConversionPreviewTable({ noiseInputType, rawBand, distance_m, resultBand }) {
   if (noiseInputType === "swl_db") return null;
   const r = distance_m > 0 ? distance_m : 1;
-  const distanceTerm = round1(10 * Math.log10(4 * Math.PI * r * r));
+  const distanceTerm = d2(10 * Math.log10(4 * Math.PI * r * r));   // display only (2 dp)
   const entryLabel = {
     swl_dba:"Entered SWL dB(A)",
     spl_db: "Entered SPL dB",
@@ -68,7 +70,7 @@ function ConversionPreviewTable({ noiseInputType, rawBand, distance_m, resultBan
     rows.push({ label:`+10·log₁₀(4πr²)  @ r=${r}m`, values: BAND_KEYS.map(() => distanceTerm) });
     rows.push({ label:"Resulting SWL (dB)", values: BAND_KEYS.map(k => resultBand?.[k] ?? 0), highlight:true });
   } else if (noiseInputType === "spl_dba") {
-    rows.push({ label:"SPL (dB) after A-Weighting", values: BAND_KEYS.map(k => round1((rawBand?.[k]??0) - A_WEIGHTING[k])) });
+    rows.push({ label:"SPL (dB) after A-Weighting", values: BAND_KEYS.map(k => d2((rawBand?.[k]??0) - A_WEIGHTING[k])) });
     rows.push({ label:`+10·log₁₀(4πr²)  @ r=${r}m`, values: BAND_KEYS.map(() => distanceTerm) });
     rows.push({ label:"Resulting SWL (dB)", values: BAND_KEYS.map(k => resultBand?.[k] ?? 0), highlight:true });
   }
@@ -86,7 +88,7 @@ function ConversionPreviewTable({ noiseInputType, rawBand, distance_m, resultBan
             <tr key={i} style={{ background: row.highlight ? "#E3F8F5" : (i%2?"#F8FAFC":"#fff") }}>
               <td style={{...tdS, fontWeight:600, textAlign:"left", whiteSpace:"nowrap"}}>{row.label}</td>
               {row.values.map((v, j) => (
-                <td key={j} style={{...tdS, fontWeight:row.highlight?700:500, color:row.highlight?"#0E9F8E":"#334155"}}>{v}</td>
+                <td key={j} style={{...tdS, fontWeight:row.highlight?700:500, color:row.highlight?"#0E9F8E":"#334155"}}>{d2(v)}</td>
               ))}
             </tr>
           ))}
@@ -3641,5 +3643,3 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
     </div>
   );
 }
-
-
