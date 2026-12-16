@@ -295,15 +295,30 @@ function evalCriterion(form,combined){
     pass:typeof rating==="number"&&rating<=req,addlRed:combined.map((v,i)=>r1(v-reqVals[i])),totalDBA:null};
 }
 
-const ERL_TABLE={
-  "NC-15":[47.0,36.0,29.0,22.0,17.0,14.0,12.0,11.0],
-  "NC-18":[50.2,39.2,32.2,25.2,21.0,18.0,16.0,15.0],
-  "NC-20":[51.0,40.0,33.0,26.0,22.0,19.0,17.0,16.0],
-  "NC-25":[54.0,44.0,37.0,31.0,27.0,24.0,22.0,21.0],
-  "NC-30":[57.0,48.0,41.0,35.0,31.0,29.0,28.0,27.0],
-  "NC-35":[60.0,52.0,45.0,40.0,36.0,34.0,33.0,32.0],
-  "NC-40":[64.0,56.0,50.0,45.0,41.0,39.0,38.0,37.0],
+const ERL_ANCHORS={
+  15:[47.0,36.0,29.0,22.0,17.0,14.0,12.0,11.0],
+  18:[50.2,39.2,32.2,25.2,21.0,18.0,16.0,15.0],
+  20:[51.0,40.0,33.0,26.0,22.0,19.0,17.0,16.0],
+  25:[54.0,44.0,37.0,31.0,27.0,24.0,22.0,21.0],
+  30:[57.0,48.0,41.0,35.0,31.0,29.0,28.0,27.0],
 };
+// NC-10 … NC-30 (every integer): anchors are exact; NC-21…24, NC-26…29 are linearly interpolated
+// between neighbouring anchors (e.g. NC-21 = 51.6/40.8/33.8/27/23/20/18/17 as in the calculation sheet);
+// NC-10…14 are extrapolated with the NC-15→NC-20 slope.
+const ERL_TABLE=(()=>{
+  const t={}, ks=[15,18,20,25,30];
+  const rd=v=>Math.round(v*100)/100;
+  for(let n=10;n<=30;n++){
+    if(ERL_ANCHORS[n]){ t[`NC-${n}`]=ERL_ANCHORS[n]; continue; }
+    let lo,hi;
+    if(n<15){ lo=15; hi=20; }
+    else { lo=ks.filter(k=>k<n).pop(); hi=ks.find(k=>k>n); }
+    t[`NC-${n}`]=ERL_ANCHORS[lo].map((v,i)=>rd(v+(ERL_ANCHORS[hi][i]-v)*(n-lo)/(hi-lo)));
+  }
+  t["NC-35"]=[60.0,52.0,45.0,40.0,36.0,34.0,33.0,32.0];
+  t["NC-40"]=[64.0,56.0,50.0,45.0,41.0,39.0,38.0,37.0];
+  return t;
+})();
 function getERL(ncRating){ return ERL_TABLE[ncRating]||ERL_TABLE["NC-18"]; }
 // ERL Case 2 (NC Sheet Method):
 // Returns the NC criterion Lp values directly.
@@ -341,7 +356,7 @@ function applyERL(preTotalLpArr, erlOn, erlCase, erlW, erlH, erlNC){
   }
   // case2: logSum(pathLp, NC_criterion)
   const nc=calcERLNC(erlNC);
-  return preTotalLpArr.map((v,i)=>r1(10*Math.log10(Math.pow(10,v/10)+Math.pow(10,nc[i]/10))));
+  return preTotalLpArr.map((v,i)=>r2(10*Math.log10(Math.pow(10,v/10)+Math.pow(10,nc[i]/10))));
 }
 
 function getElbowRowIdx(width_mm){
@@ -651,6 +666,7 @@ function defaultForm(){
   return {
     calcMode:"sameRoom",   // "sameRoom" | "diffRoom"
     diffRoomSheet:"ductChain", // "ductChain" | "radiated" — sub-mode inside diffRoom
+    equipmentId:"", modelNumber:"", buildingRef:"",
     requiredNC:40,
     ncNrChoice:"NC",       // "NC" | "NR" | "dBA" — receiver rating method
     requiredNR:40,
@@ -669,7 +685,7 @@ function defaultForm(){
     // PATH 2 — Return Path (both sameRoom and diffRoom use full duct chain now)
     p2_on:true,
     // sameRoom P2 — full return duct chain
-    p2_ducts:[defaultReturnDuct(0)],
+    p2_ducts:[defaultReturnDuct(0)],p2_ductOn:true,
     p2_flexOn:true,p2_flexW:200,p2_flexLen:0,
     p2_erlOn:true,p2_erlCase:"case1",p2_erlW:0,p2_erlH:0,p2_erlNum:1,p2_erlNC:"NC-15",
     p2_grillDistOn:false,p2_grillDistMode:"distEffect",p2_grillDistDist:1,p2_grillDistQ:2,
@@ -677,7 +693,7 @@ function defaultForm(){
     p2_roomLen:0,p2_roomWid:0,p2_roomHei:0,p2_roomDist:0,
     p2_distDist:0,p2_distQ:2,
     // diffRoom P2 — separate full return duct chain
-    p2dr_ducts:[defaultReturnDuct(0)],
+    p2dr_ducts:[defaultReturnDuct(0)],p2dr_ductOn:true,
     p2dr_flexOn:true,p2dr_flexW:200,p2dr_flexLen:0,
     p2dr_erlOn:true,p2dr_erlCase:"case1",p2dr_erlW:0,p2dr_erlH:0,p2dr_erlNum:1,p2dr_erlNC:"NC-15",
     p2dr_grillDistOn:false,p2dr_grillDistMode:"distEffect",p2dr_grillDistDist:1,p2dr_grillDistQ:2,
@@ -758,7 +774,7 @@ export default function FCUInputForm({project}){
   const p1_final       = p1_totalLp;
 
   // ── PATH 2 — sameRoom (full return duct chain, SWL non-A weighted, same as P1) ──
-  const p2_ductResults = calcDuctChain(form.p2_ducts||[]);
+  const p2_ductResults = calcDuctChain(form.p2_ductOn!==false?(form.p2_ducts||[]):[]);
   const p2_allDuctIL   = BANDS.map((_,i)=>p2_ductResults.reduce((s,r)=>s+r.totalIL[i],0));
   const p2_flexIL      = form.p2_flexOn?calcFlexIL(form.p2_flexW,form.p2_flexLen):ZERO8();
   const p2_grillDistEff = form.p2_grillDistOn?getRoomEff(form.p2_grillDistMode,"","","","",form.p2_grillDistDist,form.p2_grillDistQ):ZERO8();
@@ -769,7 +785,7 @@ export default function FCUInputForm({project}){
   const p2_final       = p2_totalLp;
 
   // ── PATH 2 — diffRoom (full return duct chain, SWL non-A weighted, same as P1) ──
-  const p2dr_ductResults = calcDuctChain(form.p2dr_ducts||[]);
+  const p2dr_ductResults = calcDuctChain(form.p2dr_ductOn!==false?(form.p2dr_ducts||[]):[]);
   const p2dr_allDuctIL   = BANDS.map((_,i)=>p2dr_ductResults.reduce((s,r)=>s+r.totalIL[i],0));
   const p2dr_flexIL      = form.p2dr_flexOn?calcFlexIL(form.p2dr_flexW,form.p2dr_flexLen):ZERO8();
   const p2dr_grillDistEff = form.p2dr_grillDistOn?getRoomEff(form.p2dr_grillDistMode,"","","","",form.p2dr_grillDistDist,form.p2dr_grillDistQ):ZERO8();
@@ -969,10 +985,7 @@ export default function FCUInputForm({project}){
     const c=pathColor||"#0E9F8E";
     return (
       <>
-        <DuctCards
-          ducts={form.p1_ducts} results={p1_ductResults} color={c}
-          onAdd={addP1Duct} onRemove={removeP1Duct} onPatch={patchP1Duct} onPatchCoeffA={patchP1CoeffA}
-        />
+        {DuctCards({ducts:form.p1_ducts,results:p1_ductResults,color:c,onAdd:addP1Duct,onRemove:removeP1Duct,onPatch:patchP1Duct,onPatchCoeffA:patchP1CoeffA})}
         <Section icon={Wind} title="Flexible Duct — Insertion Loss" color={c} onToggle={()=>set("p1_flexOn",!form.p1_flexOn)} isOn={form.p1_flexOn}>
           {form.p1_flexOn&&<><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
             <SelectInput label="Flex Duct Diameter (mm)" value={String(form.p1_flexW)} onChange={v=>set("p1_flexW",Number(v))} options={FLEX_TABLE.map(r=>({value:String(r.w),label:`Ø${r.w} mm`}))}/>
@@ -1005,7 +1018,7 @@ export default function FCUInputForm({project}){
         </Section>
         <Section icon={Layers} title="Space / Room Effect @ Receiver (POINT SOURCE)" color={c}>
           <RoomDistSelector value={form.p1_roomMode} onChange={v=>set("p1_roomMode",v)}/>
-          <RoomInputs pf="p1_" mode={form.p1_roomMode}/>
+          {RoomInputs({pf:"p1_",mode:form.p1_roomMode})}
           {form.p1_roomMode!=="none"&&<ILTable rows={[{label:form.p1_roomMode==="spaceRoom"?"Space/Room Effect (dB)":"Distance Effect (dB)",values:p1_roomEff,color:c}]}/>}
         </Section>
       </>
@@ -1051,6 +1064,19 @@ export default function FCUInputForm({project}){
   const InputTab=(
     <div style={{display:"flex",flexDirection:"column",gap:14}}>
 
+      {/* ── Equipment Data ── */}
+      <Section icon={Zap} title="Equipment Data" color="#0E9F8E">
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12}}>
+          {[{k:"equipmentId",label:"Equipment ID",ph:"e.g. FCU-01"},{k:"modelNumber",label:"Model Number",ph:"e.g. 42CE-06"},{k:"buildingRef",label:"Building Ref",ph:"e.g. Ground Floor"}].map(o=>(
+            <div key={o.k} style={{display:"flex",flexDirection:"column",gap:4}}>
+              <label style={{fontSize:11.5,fontWeight:600,color:"#475569"}}>{o.label}</label>
+              <input type="text" value={form[o.k]||""} placeholder={o.ph} onChange={e=>set(o.k,e.target.value)}
+                style={{width:"100%",padding:"9px 10px",border:"1.5px solid #E2E8F0",borderRadius:7,fontSize:13.5,background:"#fff",color:"#0F172A",outline:"none",boxSizing:"border-box"}}/>
+            </div>
+          ))}
+        </div>
+      </Section>
+
       {/* ── Calculation Mode Selector ── */}
       <div style={{display:"flex",gap:8}}>
         {[
@@ -1083,19 +1109,18 @@ export default function FCUInputForm({project}){
       {isSameRoom&&<>
         {/* PATH 1 */}
         <div style={{borderLeft:"3px solid #0E9F8E",borderRadius:"0 12px 12px 0"}}>
-          <PathHeader color="#0E9F8E" textColor="#065F46" borderColor="#A7F3D0" bg="#E3F8F5" icon={Wind} label="Path 1 — Supply Duct" onKey="p1_on"/>
+          {PathHeader({color:"#0E9F8E",textColor:"#065F46",borderColor:"#A7F3D0",bg:"#E3F8F5",icon:Wind,label:"Path 1 — Supply Duct",onKey:"p1_on"})}
           {form.p1_on&&<div style={{border:"1px solid #A7F3D0",borderTop:"none",borderRadius:"0 0 12px 12px",padding:"14px",display:"flex",flexDirection:"column",gap:12}}>
-            <SupplyDuctBlock pathColor="#0E9F8E"/>
+            {SupplyDuctBlock({pathColor:"#0E9F8E"})}
           </div>}
         </div>
         {/* PATH 2 — sameRoom full duct chain */}
         <div style={{borderLeft:"3px solid #3B82F6",borderRadius:"0 12px 12px 0"}}>
-          <PathHeader color="#3B82F6" textColor="#1E40AF" borderColor="#BFDBFE" bg="#EFF6FF" icon={Wind} label="Path 2 — Return Path" onKey="p2_on"/>
+          {PathHeader({color:"#3B82F6",textColor:"#1E40AF",borderColor:"#BFDBFE",bg:"#EFF6FF",icon:Wind,label:"Path 2 — Return Path",onKey:"p2_on"})}
           {form.p2_on&&<div style={{border:"1px solid #BFDBFE",borderTop:"none",borderRadius:"0 0 12px 12px",padding:"14px",display:"flex",flexDirection:"column",gap:12}}>
-            <DuctCards
-              ducts={form.p2_ducts} results={p2_ductResults} color="#3B82F6"
-              onAdd={addP2Duct} onRemove={removeP2Duct} onPatch={patchP2Duct} onPatchCoeffA={patchP2CoeffA}
-            />
+            <Section icon={Wind} title="Return Duct(s)" color="#3B82F6" onToggle={()=>set("p2_ductOn",form.p2_ductOn===false)} isOn={form.p2_ductOn!==false}>
+            {form.p2_ductOn!==false&&DuctCards({ducts:form.p2_ducts,results:p2_ductResults,color:"#3B82F6",onAdd:addP2Duct,onRemove:removeP2Duct,onPatch:patchP2Duct,onPatchCoeffA:patchP2CoeffA})}
+            </Section>
             <Section icon={Wind} title="Flexible Duct — Insertion Loss (Return)" color="#3B82F6" onToggle={()=>set("p2_flexOn",!form.p2_flexOn)} isOn={form.p2_flexOn}>
               {form.p2_flexOn&&<><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
                 <SelectInput label="Flex Duct Diameter (mm)" value={String(form.p2_flexW)} onChange={v=>set("p2_flexW",Number(v))} options={FLEX_TABLE.map(r=>({value:String(r.w),label:`Ø${r.w} mm`}))}/>
@@ -1138,14 +1163,14 @@ export default function FCUInputForm({project}){
             </Section>
             <Section icon={Layers} title="Space / Room Effect @ Receiver (POINT SOURCE)" color="#3B82F6">
               <RoomDistSelector value={form.p2_roomMode} onChange={v=>set("p2_roomMode",v)}/>
-              <RoomInputs pf="p2_" mode={form.p2_roomMode}/>
+              {RoomInputs({pf:"p2_",mode:form.p2_roomMode})}
               {form.p2_roomMode!=="none"&&<ILTable rows={[{label:form.p2_roomMode==="spaceRoom"?"Space/Room Effect (dB)":"Distance Effect (dB)",values:p2_roomEff,color:"#3B82F6"}]}/>}
             </Section>
           </div>}
         </div>
         {/* PATH 3 — optional radiated */}
         <div style={{borderLeft:"3px solid #8B5CF6",borderRadius:"0 12px 12px 0"}}>
-          <PathHeader color="#8B5CF6" textColor="#5B21B6" borderColor="#DDD6FE" bg="#F5F3FF" icon={Layers} label="Path 3 — Radiated Path / False Ceiling" onKey="p3_on"/>
+          {PathHeader({color:"#8B5CF6",textColor:"#5B21B6",borderColor:"#DDD6FE",bg:"#F5F3FF",icon:Layers,label:"Path 3 — Radiated Path / False Ceiling",onKey:"p3_on"})}
           {form.p3_on&&<div style={{border:"1px solid #DDD6FE",borderTop:"none",borderRadius:"0 0 12px 12px",padding:"14px",display:"flex",flexDirection:"column",gap:12}}>
             <Section icon={Layers} title="False Ceiling — Transmission Loss" color="#8B5CF6">
               <div style={{marginBottom:10}}><SelectInput label="False Ceiling Material" value={form.p3_material} onChange={v=>set("p3_material",v)} options={Object.keys(FALSE_CEILING).map(k=>({value:k,label:k}))}/></div>
@@ -1153,7 +1178,7 @@ export default function FCUInputForm({project}){
             </Section>
             <Section icon={Layers} title="Space / Room Effect @ Receiver (POINT SOURCE)" color="#8B5CF6">
               <RoomDistSelector value={form.p3_roomMode} onChange={v=>set("p3_roomMode",v)}/>
-              <RoomInputs pf="p3_" mode={form.p3_roomMode}/>
+              {RoomInputs({pf:"p3_",mode:form.p3_roomMode})}
               {form.p3_roomMode!=="none"&&<ILTable rows={[{label:form.p3_roomMode==="spaceRoom"?"Space/Room Effect (dB)":"Distance Effect (dB)",values:p3_roomEff,color:"#8B5CF6"}]}/>}
             </Section>
           </div>}
@@ -1183,19 +1208,18 @@ export default function FCUInputForm({project}){
         {form.diffRoomSheet==="ductChain"&&<>
         {/* PATH 1 — Supply */}
         <div style={{borderLeft:"3px solid #0E9F8E",borderRadius:"0 12px 12px 0"}}>
-          <PathHeader color="#0E9F8E" textColor="#065F46" borderColor="#A7F3D0" bg="#E3F8F5" icon={Wind} label="Path 1 — Supply Duct" onKey="p1_on"/>
+          {PathHeader({color:"#0E9F8E",textColor:"#065F46",borderColor:"#A7F3D0",bg:"#E3F8F5",icon:Wind,label:"Path 1 — Supply Duct",onKey:"p1_on"})}
           {form.p1_on&&<div style={{border:"1px solid #A7F3D0",borderTop:"none",borderRadius:"0 0 12px 12px",padding:"14px",display:"flex",flexDirection:"column",gap:12}}>
-            <SupplyDuctBlock pathColor="#0E9F8E"/>
+            {SupplyDuctBlock({pathColor:"#0E9F8E"})}
           </div>}
         </div>
         {/* PATH 2 — Return full duct chain (diffRoom) */}
         <div style={{borderLeft:"3px solid #3B82F6",borderRadius:"0 12px 12px 0"}}>
-          <PathHeader color="#3B82F6" textColor="#1E40AF" borderColor="#BFDBFE" bg="#EFF6FF" icon={Wind} label="Path 2 — Return Path" onKey="p2_on"/>
+          {PathHeader({color:"#3B82F6",textColor:"#1E40AF",borderColor:"#BFDBFE",bg:"#EFF6FF",icon:Wind,label:"Path 2 — Return Path",onKey:"p2_on"})}
           {form.p2_on&&<div style={{border:"1px solid #BFDBFE",borderTop:"none",borderRadius:"0 0 12px 12px",padding:"14px",display:"flex",flexDirection:"column",gap:12}}>
-            <DuctCards
-              ducts={form.p2dr_ducts} results={p2dr_ductResults} color="#3B82F6"
-              onAdd={addP2drDuct} onRemove={removeP2drDuct} onPatch={patchP2drDuct} onPatchCoeffA={patchP2drCoeffA}
-            />
+            <Section icon={Wind} title="Return Duct(s)" color="#3B82F6" onToggle={()=>set("p2dr_ductOn",form.p2dr_ductOn===false)} isOn={form.p2dr_ductOn!==false}>
+            {form.p2dr_ductOn!==false&&DuctCards({ducts:form.p2dr_ducts,results:p2dr_ductResults,color:"#3B82F6",onAdd:addP2drDuct,onRemove:removeP2drDuct,onPatch:patchP2drDuct,onPatchCoeffA:patchP2drCoeffA})}
+            </Section>
             <Section icon={Wind} title="Flexible Duct — Insertion Loss (Return)" color="#3B82F6" onToggle={()=>set("p2dr_flexOn",!form.p2dr_flexOn)} isOn={form.p2dr_flexOn}>
               {form.p2dr_flexOn&&<><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
                 <SelectInput label="Flex Duct Diameter (mm)" value={String(form.p2dr_flexW)} onChange={v=>set("p2dr_flexW",Number(v))} options={FLEX_TABLE.map(r=>({value:String(r.w),label:`Ø${r.w} mm`}))}/>
@@ -1238,7 +1262,7 @@ export default function FCUInputForm({project}){
             </Section>
             <Section icon={Layers} title="Space / Room Effect @ Receiver (POINT SOURCE)" color="#3B82F6">
               <RoomDistSelector value={form.p2dr_roomMode} onChange={v=>set("p2dr_roomMode",v)}/>
-              <RoomInputs pf="p2dr_" mode={form.p2dr_roomMode}/>
+              {RoomInputs({pf:"p2dr_",mode:form.p2dr_roomMode})}
               {form.p2dr_roomMode!=="none"&&<ILTable rows={[{label:form.p2dr_roomMode==="spaceRoom"?"Space/Room Effect (dB)":"Distance Effect (dB)",values:p2dr_roomEff,color:"#3B82F6"}]}/>}
             </Section>
           </div>}
@@ -1258,7 +1282,7 @@ export default function FCUInputForm({project}){
             </Section>
             <Section icon={Layers} title="Space / Room Effect @ Receiver (POINT SOURCE)" color="#8B5CF6">
               <RoomDistSelector value={form.p3_roomMode} onChange={v=>set("p3_roomMode",v)}/>
-              <RoomInputs pf="p3_" mode={form.p3_roomMode}/>
+              {RoomInputs({pf:"p3_",mode:form.p3_roomMode})}
               {form.p3_roomMode!=="none"&&<ILTable rows={[{label:form.p3_roomMode==="spaceRoom"?"Space/Room Effect (dB)":"Distance Effect (dB)",values:p3_roomEff,color:"#8B5CF6"}]}/>}
             </Section>
           </div>
@@ -1313,9 +1337,9 @@ export default function FCUInputForm({project}){
             ]:[]),
           ])),
           ...(form.p1_flexOn&&p1_flexIL.some(v=>v!==0)?[{label:"Flexible Duct Insertion Loss (dB)",values:p1_flexIL}]:[]),
-          ...(form.p1_erlOn?[{label:form.p1_erlCase==="case1"?`ERL Case 1 (DG) — Diffuser ${form.p1_erlW}×${form.p1_erlH}mm (dB)`:`End Reflection Factor (${form.p1_erlNC}) — Grill/Diffuser`,values:p1_erl}]:[]),
+          ...(form.p1_erlOn&&form.p1_erlCase==="case1"?[{label:form.p1_erlCase==="case1"?`ERL Case 1 (DG) — Diffuser ${form.p1_erlW}×${form.p1_erlH}mm (dB)`:`End Reflection Factor (${form.p1_erlNC}) — Grill/Diffuser`,values:p1_erl}]:[]),
           {label:form.p1_roomMode==="spaceRoom"?"Space/Room Effect @ Receiver (dB)":"Distance Effect (dB)",values:p1_roomEff},
-          {label:"Total Lp @ Receiver (dB)",values:p1_totalLp,highlight:"total",color:"#065F46"},
+          ...(form.p1_erlOn&&form.p1_erlCase==="case2"?[{label:"Total Transmission Loss Lp at Receiver Location (dB)",values:p1_preTotalLp,highlight:"total",color:"#065F46"},{label:`End Reflection Factor (${form.p1_erlNC}) — Grill/Diffuser (dB)`,values:calcERLNC(form.p1_erlNC),color:"#1D4ED8"},{label:"Calculated Final Noise (dB) — Lp + NC added logarithmically",values:p1_totalLp,highlight:"total",color:"#065F46"}]:[{label:"Total Lp @ Receiver (dB)",values:p1_totalLp,highlight:"total",color:"#065F46"}]),
         ]}/>
       </Section>}
 
@@ -1332,10 +1356,10 @@ export default function FCUInputForm({project}){
             ]:[]),
           ])),
           ...(form.p2_flexOn&&p2_flexIL.some(v=>v!==0)?[{label:"Flexible Duct Insertion Loss — Return (dB)",values:p2_flexIL}]:[]),
-          ...(form.p2_erlOn?[{label:form.p2_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2_erlW}×${form.p2_erlH}mm (dB)`:`End Reflection Factor (${form.p2_erlNC}) — R/A Grill`,values:p2_erl}]:[]),
+          ...(form.p2_erlOn&&form.p2_erlCase==="case1"?[{label:form.p2_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2_erlW}×${form.p2_erlH}mm (dB)`:`End Reflection Factor (${form.p2_erlNC}) — R/A Grill`,values:p2_erl}]:[]),
           ...(form.p2_grillDistOn?[{label:"Distance Effect — R/A Duct to Grill (dB)",values:p2_grillDistEff}]:[]),
           {label:form.p2_roomMode==="spaceRoom"?"Space/Room Effect @ Receiver (dB)":"Distance Effect (dB)",values:p2_roomEff},
-          {label:"Total Lp @ Receiver (dB)",values:p2_totalLp,highlight:"total",color:"#1E40AF"},
+          ...(form.p2_erlOn&&form.p2_erlCase==="case2"?[{label:"Total Transmission Loss Lp at Receiver Location (dB)",values:p2_preTotalLp,highlight:"total",color:"#1E40AF"},{label:`End Reflection Factor (${form.p2_erlNC}) — R/A Grill (dB)`,values:calcERLNC(form.p2_erlNC),color:"#1D4ED8"},{label:"Calculated Final Noise (dB) — Lp + NC added logarithmically",values:p2_totalLp,highlight:"total",color:"#1E40AF"}]:[{label:"Total Lp @ Receiver (dB)",values:p2_totalLp,highlight:"total",color:"#1E40AF"}]),
         ]}/>
       </Section>}
 
@@ -1352,10 +1376,10 @@ export default function FCUInputForm({project}){
             ]:[]),
           ])),
           ...(form.p2dr_flexOn&&p2dr_flexIL.some(v=>v!==0)?[{label:"Flexible Duct Insertion Loss — Return (dB)",values:p2dr_flexIL}]:[]),
-          ...(form.p2dr_erlOn?[{label:form.p2dr_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2dr_erlW}×${form.p2dr_erlH}mm (dB)`:`End Reflection Factor (${form.p2dr_erlNC}) — R/A Grill`,values:p2dr_erl}]:[]),
+          ...(form.p2dr_erlOn&&form.p2dr_erlCase==="case1"?[{label:form.p2dr_erlCase==="case1"?`ERL Case 1 (DG) — Grill ${form.p2dr_erlW}×${form.p2dr_erlH}mm (dB)`:`End Reflection Factor (${form.p2dr_erlNC}) — R/A Grill`,values:p2dr_erl}]:[]),
           ...(form.p2dr_grillDistOn?[{label:"Distance Effect — R/A Duct to Grill (dB)",values:p2dr_grillDistEff}]:[]),
           {label:form.p2dr_roomMode==="spaceRoom"?"Space/Room Effect @ Receiver (dB)":"Distance Effect (dB)",values:p2dr_roomEff},
-          {label:"Total Lp @ Receiver (dB)",values:p2dr_totalLp,highlight:"total",color:"#1E40AF"},
+          ...(form.p2dr_erlOn&&form.p2dr_erlCase==="case2"?[{label:"Total Transmission Loss Lp at Receiver Location (dB)",values:p2dr_preTotalLp,highlight:"total",color:"#1E40AF"},{label:`End Reflection Factor (${form.p2dr_erlNC}) — R/A Grill (dB)`,values:calcERLNC(form.p2dr_erlNC),color:"#1D4ED8"},{label:"Calculated Final Noise (dB) — Lp + NC added logarithmically",values:p2dr_totalLp,highlight:"total",color:"#1E40AF"}]:[{label:"Total Lp @ Receiver (dB)",values:p2dr_totalLp,highlight:"total",color:"#1E40AF"}]),
         ]}/>
       </Section>}
 
@@ -1389,13 +1413,18 @@ export default function FCUInputForm({project}){
 
   return (
     <div style={{fontFamily:"Inter,sans-serif",padding:"0 0 40px"}}>
+      <style>{`
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button { display:none; -webkit-appearance:none; margin:0; }
+        input[type=number] { -moz-appearance:textfield; appearance:textfield; }
+      `}</style>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,flexWrap:"wrap",gap:12}}>
         <h2 style={{fontFamily:"Plus Jakarta Sans,sans-serif",fontWeight:800,fontSize:18,color:"#0F172A",margin:0}}>FCU — Duct-Borne Noise Assessment</h2>
         <FCUReportDownload form={form}/>
       </div>
       <div style={{display:"flex",borderBottom:"1.5px solid #E2E8F0",marginBottom:20,gap:4}}>
-        <TAB id="input" label="Input Form"/>
-        <TAB id="results" label="Calculation Results"/>
+        {TAB({id:"input",label:"Input Form"})}
+        {TAB({id:"results",label:"Calculation Results"})}
       </div>
       {tab==="input"&&InputTab}
       {tab==="results"&&ResultsTab}

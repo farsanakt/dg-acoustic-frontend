@@ -94,6 +94,11 @@ function calcElbowIL(width_mm,elbows,lined){
   const n=Number(elbows); if(!n||n<=0) return null;
   return (lined?ELBOW_LN:ELBOW_UNL)[elbowIdx(width_mm)].map(v=>v*n);
 }
+function calcBranchIL(bW,bH,upW,upH){
+  const Ab=mmToFt(bW)*mmToFt(bH),Au=mmToFt(upW)*mmToFt(upH);
+  if(!(Ab>0)||!(Au>0)) return 0;
+  return Math.round(10*Math.log10(Ab/(Au+Ab))*100)/100;
+}
 function calcERL(width_mm,height_mm){
   const W=Number(width_mm),H=Number(height_mm);
   if(!W||!H) return null;
@@ -375,8 +380,9 @@ function calcLiveReceiverLp(form){
     const erl=form.erl||{};
     const erlArr=calcERL(Number(erl.width_mm)||0,Number(erl.height_mm)||0);
     if(erlArr) lp=lp.map((v,i)=>v+(erlArr[i]||0));
-    (Array.isArray(form.ducts)?form.ducts:[]).forEach(d=>{
+    (Array.isArray(form.ducts)?form.ducts:[]).forEach((d,di,arrD)=>{
       const lined=d.lining==="lined";
+      if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,arrD[di-1].width_mm,arrD[di-1].height_mm); lp=lp.map(v=>v+bdb); }
       const sIL=lined?calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA):calcUnlinedIL(d.width_mm,d.height_mm,d.length_m);
       const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
       if(sIL) lp=lp.map((v,i)=>v-(sIL[i]||0));
@@ -1768,6 +1774,7 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
       const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
       ductRows.push({label:`${lbl} — ${type} Duct IL${lined?"":" (no IL applied)"}`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
       if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:false});
+      if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,ducts[di-1].width_mm,ducts[di-1].height_mm); if(bdb!==0) ductRows.push({label:`${lbl} — Branch Power Division IL`,w:d.width_mm||"",h:d.height_mm||"",l:"",vals:Z8.map(()=>bdb),neg:false}); }
     });
   }
 
@@ -2337,6 +2344,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
         const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
         ductRows.push({label:`${lbl} — ${type} Duct IL${lined?"":" (no IL applied)"}`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
         if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:false});
+        if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,ducts[di-1].width_mm,ducts[di-1].height_mm); if(bdb!==0) ductRows.push({label:`${lbl} — Branch Power Division IL`,w:d.width_mm||"",h:d.height_mm||"",l:"",vals:Z8.map(()=>bdb),neg:false}); }
       });
     }
 

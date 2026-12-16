@@ -303,15 +303,30 @@ function evalCriterion(form,combined){
     pass:typeof rating==="number"&&rating<=req,addlRed:combined.map((v,i)=>r1(v-reqVals[i])),totalDBA:null};
 }
 
-const ERL_TABLE={
-  "NC-15":[47.0,36.0,29.0,22.0,17.0,14.0,12.0,11.0],
-  "NC-18":[50.2,39.2,32.2,25.2,21.0,18.0,16.0,15.0],
-  "NC-20":[51.0,40.0,33.0,26.0,22.0,19.0,17.0,16.0],
-  "NC-25":[54.0,44.0,37.0,31.0,27.0,24.0,22.0,21.0],
-  "NC-30":[57.0,48.0,41.0,35.0,31.0,29.0,28.0,27.0],
-  "NC-35":[60.0,52.0,45.0,40.0,36.0,34.0,33.0,32.0],
-  "NC-40":[64.0,56.0,50.0,45.0,41.0,39.0,38.0,37.0],
+const ERL_ANCHORS={
+  15:[47.0,36.0,29.0,22.0,17.0,14.0,12.0,11.0],
+  18:[50.2,39.2,32.2,25.2,21.0,18.0,16.0,15.0],
+  20:[51.0,40.0,33.0,26.0,22.0,19.0,17.0,16.0],
+  25:[54.0,44.0,37.0,31.0,27.0,24.0,22.0,21.0],
+  30:[57.0,48.0,41.0,35.0,31.0,29.0,28.0,27.0],
 };
+// NC-10 … NC-30 (every integer): anchors are exact; NC-21…24, NC-26…29 are linearly interpolated
+// between neighbouring anchors (e.g. NC-21 = 51.6/40.8/33.8/27/23/20/18/17 as in the calculation sheet);
+// NC-10…14 are extrapolated with the NC-15→NC-20 slope.
+const ERL_TABLE=(()=>{
+  const t={}, ks=[15,18,20,25,30];
+  const rd=v=>Math.round(v*100)/100;
+  for(let n=10;n<=30;n++){
+    if(ERL_ANCHORS[n]){ t[`NC-${n}`]=ERL_ANCHORS[n]; continue; }
+    let lo,hi;
+    if(n<15){ lo=15; hi=20; }
+    else { lo=ks.filter(k=>k<n).pop(); hi=ks.find(k=>k>n); }
+    t[`NC-${n}`]=ERL_ANCHORS[lo].map((v,i)=>rd(v+(ERL_ANCHORS[hi][i]-v)*(n-lo)/(hi-lo)));
+  }
+  t["NC-35"]=[60.0,52.0,45.0,40.0,36.0,34.0,33.0,32.0];
+  t["NC-40"]=[64.0,56.0,50.0,45.0,41.0,39.0,38.0,37.0];
+  return t;
+})();
 function getERL(ncRating){ return ERL_TABLE[ncRating]||ERL_TABLE["NC-18"]; }
 // ERL Case 2 (NC Sheet Method):
 // Returns the NC criterion Lp values directly.
@@ -349,7 +364,7 @@ function applyERL(preTotalLpArr, erlOn, erlCase, erlW, erlH, erlNC){
   }
   // case2: logSum(pathLp, NC_criterion)
   const nc=calcERLNC(erlNC);
-  return preTotalLpArr.map((v,i)=>r1(10*Math.log10(Math.pow(10,v/10)+Math.pow(10,nc[i]/10))));
+  return preTotalLpArr.map((v,i)=>r2(10*Math.log10(Math.pow(10,v/10)+Math.pow(10,nc[i]/10))));
 }
 
 function getElbowRowIdx(width_mm){
@@ -475,7 +490,7 @@ function computeFCU(form){
   const p1_erl=p1_totalLp.map((v,i)=>r1(v-p1_preTotalLp[i]));
   const p1_final=p1_totalLp;
 
-  const p2_ductResults=calcDuctChain(form.p2_ducts||[]);
+  const p2_ductResults=calcDuctChain(form.p2_ductOn!==false?(form.p2_ducts||[]):[]);
   const p2_allDuctIL=BANDS.map((_,i)=>p2_ductResults.reduce((s,x)=>s+x.totalIL[i],0));
   const p2_flexIL=form.p2_flexOn?calcFlexIL(form.p2_flexW,form.p2_flexLen):ZERO8();
   const p2_grillDistEff=form.p2_grillDistOn?getRoomEff(form.p2_grillDistMode,"","","","",form.p2_grillDistDist,form.p2_grillDistQ):ZERO8();
@@ -485,7 +500,7 @@ function computeFCU(form){
   const p2_erl=p2_totalLp.map((v,i)=>r1(v-p2_preTotalLp[i]));
   const p2_final=p2_totalLp;
 
-  const p2dr_ductResults=calcDuctChain(form.p2dr_ducts||[]);
+  const p2dr_ductResults=calcDuctChain(form.p2dr_ductOn!==false?(form.p2dr_ducts||[]):[]);
   const p2dr_allDuctIL=BANDS.map((_,i)=>p2dr_ductResults.reduce((s,x)=>s+x.totalIL[i],0));
   const p2dr_flexIL=form.p2dr_flexOn?calcFlexIL(form.p2dr_flexW,form.p2dr_flexLen):ZERO8();
   const p2dr_grillDistEff=form.p2dr_grillDistOn?getRoomEff(form.p2dr_grillDistMode,"","","","",form.p2dr_grillDistDist,form.p2dr_grillDistQ):ZERO8();
@@ -601,7 +616,7 @@ function erlRow(pf, form, erl) {
   if (form[`${pf}erlCase`] === "case1") {
     return { label: `End Reflection Loss (DG Method) — ${form[`${pf}erlW`]} × ${form[`${pf}erlH`]} mm`, w: form[`${pf}erlW`], h: form[`${pf}erlH`], l: "1", vals: erl, neg: true };
   }
-  return { label: `End Reflection Factor — ${form[`${pf}erlNC`]} criterion (log-combined with path Lp)`, vals: erl };
+  return { label: `End Reflection Factor — ${form[`${pf}erlNC`]} (NC criterion, log-combined with Lp)`, vals: calcERLNC(form[`${pf}erlNC`]) };
 }
 
 function buildModel(form, calc) {
@@ -632,9 +647,13 @@ function buildModel(form, calc) {
       ...ductRowsFor(c.p1_ductResults),
     ];
     if (form.p1_flexOn && c.p1_flexIL.some(v => v !== 0)) rows.push({ label: `Flexible Duct Insertion Loss — Ø${form.p1_flexW} mm`, w: form.p1_flexW, h: "", l: form.p1_flexLen, vals: c.p1_flexIL, neg: true });
-    const er = erlRow("p1_", form, c.p1_erl); if (er) rows.push(er);
+    const er = erlRow("p1_", form, c.p1_erl); const c2_p1 = form.p1_erlOn && form.p1_erlCase === "case2"; if (er && !c2_p1) rows.push(er);
     const rr = roomRow("p1_", form, c.p1_roomEff); if (rr) rows.push(rr);
-    rows.push({ label: "Total Lp @ Receiver (dB)", vals: c.p1_totalLp, cls: "ayl", bold: true });
+    if (c2_p1) {
+      rows.push({ label: "Total Transmission Loss Lp at Receiver Location (dB)", vals: c.p1_preTotalLp, bold: true });
+      rows.push(er);
+      rows.push({ label: "Calculated Final Noise (dB) — Lp + NC added logarithmically", vals: c.p1_totalLp, cls: "ayl", bold: true });
+    } else rows.push({ label: "Total Lp @ Receiver (dB)", vals: c.p1_totalLp, cls: "ayl", bold: true });
     paths.push({ key: "P1", short: "Path 1 — Supply", title: "Path 1 — Supply Duct", rows, lp: c.p1_final });
   }
 
@@ -645,10 +664,14 @@ function buildModel(form, calc) {
       ...ductRowsFor(c.p2_ductResults),
     ];
     if (form.p2_flexOn && c.p2_flexIL.some(v => v !== 0)) rows.push({ label: `Flexible Duct Insertion Loss (Return) — Ø${form.p2_flexW} mm`, w: form.p2_flexW, h: "", l: form.p2_flexLen, vals: c.p2_flexIL, neg: true });
-    const er = erlRow("p2_", form, c.p2_erl); if (er) rows.push(er);
+    const er = erlRow("p2_", form, c.p2_erl); const c2_p2 = form.p2_erlOn && form.p2_erlCase === "case2"; if (er && !c2_p2) rows.push(er);
     if (form.p2_grillDistOn) rows.push({ label: `Distance Effect — R/A Duct to Grill (r = ${form.p2_grillDistDist || 1} m, Q = ${form.p2_grillDistQ || 2})`, vals: c.p2_grillDistEff });
     const rr = roomRow("p2_", form, c.p2_roomEff); if (rr) rows.push(rr);
-    rows.push({ label: "Total Lp @ Receiver (dB)", vals: c.p2_totalLp, cls: "ayl", bold: true });
+    if (c2_p2) {
+      rows.push({ label: "Total Transmission Loss Lp at Receiver Location (dB)", vals: c.p2_preTotalLp, bold: true });
+      rows.push(er);
+      rows.push({ label: "Calculated Final Noise (dB) — Lp + NC added logarithmically", vals: c.p2_totalLp, cls: "ayl", bold: true });
+    } else rows.push({ label: "Total Lp @ Receiver (dB)", vals: c.p2_totalLp, cls: "ayl", bold: true });
     paths.push({ key: "P2", short: "Path 2 — Return", title: "Path 2 — Return Path", rows, lp: c.p2_final });
   }
 
@@ -659,10 +682,14 @@ function buildModel(form, calc) {
       ...ductRowsFor(c.p2dr_ductResults),
     ];
     if (form.p2dr_flexOn && c.p2dr_flexIL.some(v => v !== 0)) rows.push({ label: `Flexible Duct Insertion Loss (Return) — Ø${form.p2dr_flexW} mm`, w: form.p2dr_flexW, h: "", l: form.p2dr_flexLen, vals: c.p2dr_flexIL, neg: true });
-    const er = erlRow("p2dr_", form, c.p2dr_erl); if (er) rows.push(er);
+    const er = erlRow("p2dr_", form, c.p2dr_erl); const c2_p2dr = form.p2dr_erlOn && form.p2dr_erlCase === "case2"; if (er && !c2_p2dr) rows.push(er);
     if (form.p2dr_grillDistOn) rows.push({ label: `Distance Effect — R/A Duct to Grill (r = ${form.p2dr_grillDistDist || 1} m, Q = ${form.p2dr_grillDistQ || 2})`, vals: c.p2dr_grillDistEff });
     const rr = roomRow("p2dr_", form, c.p2dr_roomEff); if (rr) rows.push(rr);
-    rows.push({ label: "Total Lp @ Receiver (dB)", vals: c.p2dr_totalLp, cls: "ayl", bold: true });
+    if (c2_p2dr) {
+      rows.push({ label: "Total Transmission Loss Lp at Receiver Location (dB)", vals: c.p2dr_preTotalLp, bold: true });
+      rows.push(er);
+      rows.push({ label: "Calculated Final Noise (dB) — Lp + NC added logarithmically", vals: c.p2dr_totalLp, cls: "ayl", bold: true });
+    } else rows.push({ label: "Total Lp @ Receiver (dB)", vals: c.p2dr_totalLp, cls: "ayl", bold: true });
     paths.push({ key: "P2", short: "Path 2 — Return", title: "Path 2 — Return Path (Full Duct Chain)", rows, lp: c.p2dr_final });
   }
 
@@ -1045,6 +1072,8 @@ function infoBlock(form, proj) {
   <tr>${td("PROJECT:", 1)}${td(proj.name)}${td("CLIENT:", 1)}${td(proj.client)}</tr>
   <tr>${td("CONTRACTOR:", 1)}${td(proj.contractor)}${td("LOCATION:", 1)}${td(proj.location)}</tr>
   <tr>${td("PREPARED BY:", 1)}${td(proj.preparedBy)}${td("CHECKED BY:", 1)}${td(proj.checkedBy)}</tr>
+  <tr>${td("EQUIPMENT ID:", 1)}${td(form.equipmentId || "-")}${td("MODEL NUMBER:", 1)}${td(form.modelNumber || "-")}</tr>
+  <tr>${td("BUILDING REF:", 1)}${td(form.buildingRef || "-")}${td("", 1)}${td("")}</tr>
   <tr>${td("CALC MODE:", 1)}${td(modeLabel(form))}${td("NOISE INPUT:", 1)}${td((NOISE_LABEL[form.noiseDataType] || "SWL dB(A)") + (isSPL ? ` @ r = ${form.splMeasDist || 1} m` : ""))}</tr>
   <tr>${td(critMode(form) === "dBA" ? "REQUIRED LIMIT:" : "REQUIRED " + critMode(form) + ":", 1)}${td(critReqText(form))}${td("REVISION:", 1)}${td(proj.revision)}</tr>
   </table>
@@ -1229,6 +1258,8 @@ export async function downloadFCUWord(form, project) {
       ["PROJECT", proj.name, "CLIENT", proj.client],
       ["CONTRACTOR", proj.contractor, "LOCATION", proj.location],
       ["PREPARED BY", proj.preparedBy, "CHECKED BY", proj.checkedBy],
+      ["EQUIPMENT ID", form.equipmentId || "-", "MODEL NUMBER", form.modelNumber || "-"],
+      ["BUILDING REF", form.buildingRef || "-", "", ""],
       ["CALC MODE", modeLabel(form), "NOISE INPUT", (NOISE_LABEL[form.noiseDataType] || "SWL dB(A)") + (isSPL ? ` @ r = ${form.splMeasDist || 1} m` : "")],
       [critMode(form) === "dBA" ? "REQUIRED LIMIT" : "REQUIRED " + critMode(form), critReqText(form), "REVISION", proj.revision],
     ];

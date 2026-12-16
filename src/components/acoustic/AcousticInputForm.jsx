@@ -178,6 +178,12 @@ function calcElbowIL(width_mm, elbows, lined) {
   return tbl[ri].map(v => v * n);
 }
 
+function calcBranchIL(bW, bH, upW, upH) {
+  const Ab = mmToFt(bW) * mmToFt(bH), Au = mmToFt(upW) * mmToFt(upH);
+  if (Ab <= 0 || Au <= 0) return 0;
+  return Math.round(10 * Math.log10(Ab / (Au + Ab)) * 100) / 100;
+}
+
 function combineDuctIL(ductIL, elbowIL) {
   if (!ductIL && !elbowIL) return null;
   return BAND_KEYS.map((_, i) => {
@@ -520,7 +526,7 @@ function calcLiveReceiverLp(form) {
   // 2. Duct IL — only for exhaust/intake paths
   const ductIL = BAND_KEYS.map(() => 0);
   if (isDuctPath) {
-    form.ducts.forEach(duct => {
+    form.ducts.forEach((duct, dIdx) => {
       const isDuctLined = duct.lining === "lined";
       let il;
       if (isDuctLined) {
@@ -531,7 +537,10 @@ function calcLiveReceiverLp(form) {
       }
       const elbowArr = calcElbowIL(duct.width_mm, duct.elbows, isDuctLined);
       const elbowIL = elbowArr || BAND_KEYS.map(() => 0);
-      BAND_KEYS.forEach((_,i) => { ductIL[i] += (il[i]||0) + (elbowIL[i]||0); });
+      // Branch power division — only from Duct 2 onwards; upstream = previous duct
+      const prevD = dIdx > 0 ? form.ducts[dIdx-1] : null;
+      const branchDB = (duct.branchIncluded && prevD) ? calcBranchIL(duct.width_mm, duct.height_mm, prevD.width_mm, prevD.height_mm) : 0;
+      BAND_KEYS.forEach((_,i) => { ductIL[i] += (il[i]||0) + (elbowIL[i]||0) + branchDB; });
     });
   }
 
@@ -638,6 +647,7 @@ const defaultDuct = (idx = 0) => ({
   terminationType:  "wall",
   coeffA:           { ...EMPTY_BAND },
   _showCoeff:       false,
+  branchIncluded:   false,
 });
 
 const NOISE_PATHS = [
@@ -1133,12 +1143,15 @@ function buildHTMLReport(form, liveLp, project) {
       const straightIL = straightRaw || ZERO8;
       const elbRaw  = calcElbowIL(d.width_mm, d.elbows, isLined);
       const elbIL   = elbRaw || ZERO8;
-      const ductTotal = BAND_KEYS.map((_,i) => (straightIL[i]||0) + (elbIL[i]||0));
+      const prevDct = di > 0 ? ducts[di-1] : null;
+      const branchDBt = (d.branchIncluded && prevDct) ? calcBranchIL(d.width_mm, d.height_mm, prevDct.width_mm, prevDct.height_mm) : 0;
+      const ductTotal = BAND_KEYS.map((_,i) => (straightIL[i]||0) + (elbIL[i]||0) + branchDBt);
       totalDuctILArr  = totalDuctILArr.map((v,i)=>v+(ductTotal[i]||0));
       const lbl = d.label || `Duct ${di+1}`;
       const dimStr = `W=${d.width_mm||"-"}mm H=${d.height_mm||"-"}mm L=${d.length_m||"-"}m`;
       if (straightIL.some(v=>v!==0)) ductRows.push({ label:`${lbl} IL (${isLined?"Lined":"Unlined"}) [${dimStr}]`, vals: straightIL });
       if (elbIL.some(v=>v!==0))      ductRows.push({ label:`${lbl} Elbow IL (${d.elbows||0} elbows)`, vals: elbIL });
+      if (branchDBt !== 0)           ductRows.push({ label:`${lbl} Branch Power Division IL`, vals: BAND_KEYS.map(()=>branchDBt) });
     });
   }
 
@@ -2203,6 +2216,7 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
   const [saving,  setSaving]  = useState(false);
   const [running, setRunning] = useState(false);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
+  const [tab, setTab] = useState("input");
 
   // Live receiver Lp for the active path
   const liveLp = useMemo(() => calcLiveReceiverLp(form), [form]);
@@ -2332,688 +2346,9 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
   const g3 = { display:"grid", gridTemplateColumns:"1fr 1fr 1fr",     gap:12 };
   const g4 = { display:"grid", gridTemplateColumns:"1fr 1fr 1fr 1fr", gap:12 };
 
-  return (
-    <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
-
-      {/* Suppress spinners */}
-      <style>{`
-        @keyframes spin{to{transform:rotate(360deg)}}
-        input[type=number]::-webkit-inner-spin-button,
-        input[type=number]::-webkit-outer-spin-button { display:none; -webkit-appearance:none; }
-        input[type=number] { -moz-appearance:textfield; }
-      `}</style>
-
-      {/* ── Equipment Type Toggle — DG | Pump ── */}
-      <div style={{ background:"#fff", borderRadius:12, border:"1px solid #E2E8F0", padding:"13px 16px" }}>
-        <p style={{ fontSize:11, fontWeight:700, color:"#475569", textTransform:"uppercase", letterSpacing:".05em", fontFamily:"Inter,sans-serif", margin:"0 0 10px" }}>
-          Equipment Type
-        </p>
-        <div style={{ display:"flex", gap:8 }}>
-          {[{ value:"DG", label:"DG (Generator)" }, { value:"Pump", label:"Pump" }].map(et => (
-            <button key={et.value} type="button"
-              onClick={() => {
-                setEquipmentType(et.value);
-                // If switching to Pump and current tab is exhaust/intake, switch to through_wall
-                if (et.value === "Pump" && ["exhaust","intake"].includes(activePathKey)) {
-                  setActivePathKey("through_wall");
-                }
-              }}
-              style={{
-                padding:"8px 22px", borderRadius:8,
-                border:`1.5px solid ${equipmentType===et.value?"#0E9F8E":"#E2E8F0"}`,
-                background:equipmentType===et.value?"#E3F8F5":"#fff",
-                color:equipmentType===et.value?"#0E9F8E":"#64748B",
-                fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"Inter,sans-serif", transition:"all .15s",
-              }}>{et.label}</button>
-          ))}
-        </div>
-        {equipmentType === "Pump" && (
-          <p style={{ fontSize:10.5, color:"#F59E0B", margin:"8px 0 0", fontFamily:"Inter,sans-serif" }}>
-            <strong>Pump mode:</strong> Exhaust Air and Intake Air paths are hidden.
-          </p>
-        )}
-      </div>
-
-      {/* ── Noise Path Tabs — each tab is fully independent ── */}
-      <div style={{ background:"#fff", borderRadius:12, border:"1px solid #E2E8F0", padding:"13px 16px" }}>
-        <p style={{ fontSize:11, fontWeight:700, color:"#475569", textTransform:"uppercase", letterSpacing:".05em", fontFamily:"Inter,sans-serif", margin:"0 0 10px" }}>
-          Noise Path &nbsp;
-          <span style={{ fontSize:10, fontWeight:400, color:"#94A3B8", textTransform:"none", letterSpacing:0 }}>
-            — each tab is completely independent
-          </span>
-        </p>
-        <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
-          {NOISE_PATHS
-            .filter(p => equipmentType === "Pump" ? !["exhaust","intake"].includes(p.value) : true)
-            .map(p=>(
-              <button key={p.value} type="button"
-                onClick={()=>setActivePathKey(p.value)}
-                style={{
-                  padding:"7px 16px", borderRadius:8,
-                  border:`1.5px solid ${activePathKey===p.value?"#0E9F8E":"#E2E8F0"}`,
-                  background:activePathKey===p.value?"#E3F8F5":"#fff",
-                  color:activePathKey===p.value?"#0E9F8E":"#64748B",
-                  fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif", transition:"all .15s",
-                }}>{p.label}</button>
-            ))}
-        </div>
-        <p style={{ fontSize:10.5, color:"#94A3B8", margin:"8px 0 0", fontFamily:"Inter,sans-serif" }}>
-          Active: <strong style={{ color:"#0E9F8E" }}>{NOISE_PATHS.find(p=>p.value===activePathKey)?.label}</strong>
-          &nbsp;· Editing this sheet does not affect any other path.
-        </p>
-      </div>
-
-      {/* ── 1. Equipment Data (Multi-Equipment) ── */}
-      <Section icon={Zap} title={equipmentType === "Pump" ? "Pump Data" : "Generator Data"} color="#0E9F8E">
-        <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
-
-          {/* Equipment cards — DG: single card only; Pump: multiple */}
-          {(form.generators || [defaultEquipment()]).slice(0, equipmentType === "DG" ? 1 : undefined).map((gen, idx) => (
-            <div key={idx} style={{ background:"#F8FAFC", borderRadius:12, border:"1.5px solid #E2E8F0", padding:"16px" }}>
-              {/* Card header — only shown for Pump (multi-equipment) */}
-              {equipmentType === "Pump" && (
-              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
-                <span style={{ fontSize:13, fontWeight:700, color:"#0E9F8E", fontFamily:"Inter,sans-serif" }}>
-                  Pump #{idx + 1}
-                </span>
-                {(form.generators || []).length > 1 && (
-                  <button type="button" onClick={() => removeEquipment(idx)}
-                    style={{
-                      display:"flex", alignItems:"center", gap:4,
-                      padding:"4px 10px", borderRadius:7, border:"1px solid #FCA5A5",
-                      background:"#FEF2F2", color:"#EF4444", fontSize:12, fontWeight:600,
-                      cursor:"pointer", fontFamily:"Inter,sans-serif",
-                    }}>
-                    <Trash2 size={13}/> Remove
-                  </button>
-                )}
-              </div>
-              )}
-
-              {/* Fields */}
-              <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
-                <div style={g2}>
-                  <TextInput label="Equipment ID" value={gen.equipmentId} onChange={v=>setGenField(idx,"equipmentId",v)} placeholder="e.g. 1100KVA STANDBY GEN"/>
-                  <TextInput label="Model Number" value={gen.modelNumber}  onChange={v=>setGenField(idx,"modelNumber",v)}  placeholder="e.g. 12M26D968E200"/>
-                </div>
-                <div style={g3}>
-                  <NumInput  label="Rated kVA"    value={gen.ratedKva}    onChange={v=>setGenField(idx,"ratedKva",v)}    unit="kVA" step={1}/>
-                  <NumInput  label="Overall SWL"  value={gen.swl_dba}     onChange={v=>setGenField(idx,"swl_dba",v)}     unit="dB(A)" step={0.1}/>
-                  <TextInput label="Building Ref" value={gen.buildingRef} onChange={v=>setGenField(idx,"buildingRef",v)} placeholder="e.g. Ground Floor"/>
-                </div>
-
-                {/* Noise Data Type */}
-                <div>
-                  <p style={{ fontSize:12, fontWeight:700, color:"#334155", fontFamily:"Plus Jakarta Sans,sans-serif", margin:"0 0 8px" }}>Noise Data Type</p>
-                  <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
-                    {NOISE_INPUT_TYPES.map(t => (
-                      <button key={t.value} type="button" onClick={()=>setGenField(idx,"noiseInputType",t.value)}
-                        style={{
-                          padding:"7px 14px", borderRadius:8,
-                          border:`1.5px solid ${gen.noiseInputType===t.value?"#0E9F8E":"#E2E8F0"}`,
-                          background:gen.noiseInputType===t.value?"#E3F8F5":"#fff",
-                          color:gen.noiseInputType===t.value?"#0E9F8E":"#64748B",
-                          fontSize:13, fontWeight:600, cursor:"pointer",
-                          fontFamily:"Inter,sans-serif", transition:"all .15s",
-                        }}>{t.label}</button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Measurement distance — only for SPL modes */}
-                {DISTANCE_MODES.includes(gen.noiseInputType) && (
-                  <div style={{ maxWidth:220 }}>
-                    <NumInput label="Measurement Distance (r)" value={gen.measurementDistance_m}
-                      onChange={v=>setGenField(idx,"measurementDistance_m",v)} unit="m" step={0.1} min={0.1}/>
-                  </div>
-                )}
-
-                {/* Octave Band Input */}
-                <div style={{ background:"#fff", borderRadius:10, padding:"14px 16px", border:"1px solid #E2E8F0" }}>
-                  <BandGrid
-                    label={{
-                      swl_dba:"SWL per Band — dB(A)",
-                      spl_db: "SPL per Band — dB @ measurement distance r",
-                      spl_dba:"SPL per Band — dB(A) @ measurement distance r",
-                      swl_db: "SWL per Band — dB re 1pW",
-                    }[gen.noiseInputType]}
-                    values={gen.rawBand}
-                    onChange={v => setGenBand(idx, v)}
-                  />
-                  <ConversionPreviewTable
-                    noiseInputType={gen.noiseInputType}
-                    rawBand={gen.rawBand}
-                    distance_m={gen.measurementDistance_m}
-                    resultBand={gen.swl}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-
-          {/* Add Equipment button — Pump only */}
-          {equipmentType === "Pump" && (
-            <button type="button" onClick={addEquipment}
-              style={{
-                display:"flex", alignItems:"center", gap:6,
-                padding:"9px 18px", borderRadius:9, border:"1.5px dashed #0E9F8E",
-                background:"#E3F8F5", color:"#0E9F8E", fontSize:13, fontWeight:700,
-                cursor:"pointer", fontFamily:"Inter,sans-serif", alignSelf:"flex-start",
-                transition:"all .15s",
-              }}>
-              <Plus size={16}/> Add Pump
-            </button>
-          )}
-
-          {/* Combined SWL preview — Pump only, when multiple equipment */}
-          {equipmentType === "Pump" && (form.generators || []).length > 1 && (() => {
-            const combined = combineEquipmentSWL(form.generators || []);
-            return (
-              <div style={{ background:"#ECFDF5", borderRadius:10, padding:"14px 16px", border:"1px solid #A7F3D0" }}>
-                <p style={{ fontSize:11, fontWeight:700, color:"#065F46", margin:"0 0 12px", fontFamily:"Inter,sans-serif", textTransform:"uppercase", letterSpacing:".04em" }}>
-                  Combined SWL — Logarithmic Sum &nbsp;
-                  <span style={{ fontWeight:400, textTransform:"none", letterSpacing:0, color:"#059669" }}>
-                    [10·log₁₀(Σ 10^(SWL/10))]
-                  </span>
-                </p>
-                <div style={{ overflowX:"auto" }}>
-                  <table style={{ borderCollapse:"collapse", width:"100%", minWidth:580, fontFamily:"Inter,sans-serif", fontSize:12 }}>
-                    <thead>
-                      <tr>
-                        {BANDS.map(b => (
-                          <th key={b} style={{ border:"1px solid #A7F3D0", padding:"6px 8px", background:"#D1FAE5", color:"#065F46", textAlign:"center", fontWeight:700 }}>{b} Hz</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        {BAND_KEYS.map(k => (
-                          <td key={k} style={{ border:"1px solid #A7F3D0", padding:"7px 8px", textAlign:"center", fontWeight:700, color:"#065F46", background:"#ECFDF5" }}>
-                            {fmt2(Number(combined[k]) || 0)}
-                          </td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <p style={{ fontSize:10.5, color:"#059669", margin:"8px 0 0", fontFamily:"Inter,sans-serif" }}>
-                  This combined SWL is used for all downstream calculations.
-                </p>
-              </div>
-            );
-          })()}
-        </div>
-      </Section>
-
-      {/* ── Transmission Loss — Through Wall / Door / Ceiling ── */}
-      {(form.noisePath === "through_wall" || form.noisePath === "through_door" ||
-        form.noisePath === "through_ceiling_above" || form.noisePath === "through_ceiling_below") && (() => {
-
-        const isWall    = form.noisePath === "through_wall";
-        const isDoor    = form.noisePath === "through_door";
-        const ceilLabel = form.noisePath === "through_ceiling_above" ? "Ceiling Above" : "Ceiling Below";
-        const sectionLabel = isWall ? "Through Wall" : isDoor ? "Through Door" : `Through ${ceilLabel}`;
-
-        // Color / accent per path
-        const color     = isWall ? "#3B82F6" : isDoor ? "#8B5CF6" : "#0E9F8E";
-        const bgLight   = isWall ? "#EFF6FF"  : isDoor ? "#F5F3FF"  : "#ECFDF5";
-        const border    = isWall ? "#BFDBFE"  : isDoor ? "#DDD6FE"  : "#A7F3D0";
-        const textColor = isWall ? "#1D4ED8"  : isDoor ? "#6D28D9"  : "#065F46";
-        const chipBg    = isWall ? "#DBEAFE"  : isDoor ? "#EDE9FE"  : "#D1FAE5";
-
-        // Keys for this path
-        const labelKey  = isWall ? "wall_label"    : isDoor ? "door_label"    : "ceiling_label";
-        const stcKey    = isWall ? "wall_stc"       : isDoor ? "door_stc"       : null;
-        const typeLabel = isWall ? "Wall Type"      : isDoor ? "Door Type"      : "Ceiling Type";
-
-        // Wall/Door: STC value (right table, green dbaTotal column) → Transmission Loss bands
-        const stcVal   = stcKey ? (Number(form.throughPath?.[stcKey]) || (isWall ? 45 : 35)) : null;
-        const stcRow   = stcVal != null ? findRowByDbaTotal(stcVal) : null;
-        const stcNC    = stcRow ? stcRow.nc : null;
-        const dbaArr   = stcRow ? stcRow.dba : null;
-
-        // Ceiling: manual per-band TL values
-        const ceilingBands = form.throughPath?.ceiling_bands || { ...EMPTY_BAND };
-
-        return (
-          <Section icon={Layers} title={`Transmission Loss — ${sectionLabel}`} color={color}>
-            <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
-
-              {/* Construction type — free text input, stored to backend */}
-              <div>
-                <p style={{ fontSize:12, fontWeight:700, color:"#334155", fontFamily:"Plus Jakarta Sans,sans-serif", margin:"0 0 6px" }}>
-                  {typeLabel}
-                </p>
-                <input
-                  type="text"
-                  placeholder={isWall ? "e.g. 230mm Brick Wall" : isDoor ? "e.g. Solid Core Timber Door" : "e.g. 150mm Concrete Slab"}
-                  value={form.throughPath?.[labelKey] ?? ""}
-                  onChange={e => setTP(labelKey, e.target.value)}
-                  style={{
-                    width:"100%", maxWidth:380, padding:"9px 13px", borderRadius:9, fontSize:13.5,
-                    fontFamily:"Inter,sans-serif", border:"1.5px solid #E2E8F0", outline:"none",
-                    background:"#F8FAFC", color:"#1E293B", boxSizing:"border-box",
-                    transition:"border .15s",
-                  }}
-                  onFocus={e=>{ e.target.style.borderColor=color; e.target.style.background="#fff"; }}
-                  onBlur={e=>{ e.target.style.borderColor="#E2E8F0"; e.target.style.background="#F8FAFC"; }}
-                />
-                <p style={{ fontSize:11, color:"#94A3B8", margin:"5px 0 0", fontFamily:"Inter,sans-serif" }}>
-                  Describe the construction — saved to report.
-                </p>
-              </div>
-
-              {/* Wall / Door: STC input + auto band lookup */}
-              {!isDoor && !isWall ? null : (
-                <>
-                  <div style={{ maxWidth:220 }}>
-                    <NumInput
-                      label="STC / dB(A) Total"
-                      value={stcVal}
-                      onChange={v=>setTP(stcKey,v)}
-                      onLiveChange={v=>setTP(stcKey,v)}
-                      unit="" step={1}
-                    />
-                  </div>
-                  <p style={{ fontSize:11, color:"#94A3B8", margin:"-8px 0 0", fontFamily:"Inter,sans-serif" }}>
-                    Enter the dB(A) total (green column, right table) — band values are looked up automatically.
-                  </p>
-
-                  {/* Per-band dB(A) yellow values — Transmission Loss */}
-                  <div style={{ background:bgLight, borderRadius:10, padding:"14px 16px", border:`1px solid ${border}` }}>
-                    <p style={{ fontSize:11, fontWeight:700, color:textColor, margin:"0 0 12px",
-                      fontFamily:"Inter,sans-serif", textTransform:"uppercase", letterSpacing:".04em" }}>
-                      dB(A) Transmission Loss
-                    </p>
-                    <div style={{ display:"grid", gridTemplateColumns:"repeat(8,1fr)", gap:5 }}>
-                      {BANDS.map((b,i) => (
-                        <div key={b} style={{ textAlign:"center" }}>
-                          <div style={{ fontSize:10, fontWeight:700, color:"#64748B",
-                            fontFamily:"Inter,sans-serif", marginBottom:4 }}>{b} Hz</div>
-                          <div style={{ background:"#FEF9C3", color:"#92400E", borderRadius:6, padding:"7px 2px",
-                            fontSize:13, fontWeight:700, fontFamily:"Inter,sans-serif", border:"1px solid #FDE68A" }}>
-                            {dbaArr ? dbaArr[i] : "—"}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* Ceiling: STC input + manual per-band TL input */}
-              {(form.noisePath === "through_ceiling_above" || form.noisePath === "through_ceiling_below") && (
-                <>
-                  {/* Manual per-band TL */}
-                  <div style={{ background:bgLight, borderRadius:10, padding:"14px 16px", border:`1px solid ${border}` }}>
-                    <p style={{ fontSize:11, fontWeight:700, color:textColor, margin:"0 0 4px",
-                      fontFamily:"Inter,sans-serif", textTransform:"uppercase", letterSpacing:".04em" }}>
-                      Transmission Loss — Enter dB per band
-                    </p>
-                    <p style={{ fontSize:11, color:"#94A3B8", margin:"0 0 12px", fontFamily:"Inter,sans-serif" }}>
-                      Type the TL value for each octave band manually.
-                    </p>
-                    <BandGrid
-                      values={ceilingBands}
-                      onChange={v => setForm(f => ({ ...f, throughPath:{ ...f.throughPath, ceiling_bands:v } }))}
-                      onLiveChange={v => setForm(f => ({ ...f, throughPath:{ ...f.throughPath, ceiling_bands:v } }))}
-                      highlightColor={color}
-                    />
-                  </div>
-                </>
-              )}
-
-            </div>
-          </Section>
-        );
-      })()}
-
-
-      {/* ── 2. Duct(s) — only for exhaust/intake paths ── */}
-      {DUCT_PATHS.includes(form.noisePath) && <Section icon={Wind} title={`Duct(s) / Opening`} color="#8B5CF6"
-        badge={`${form.ducts.length} duct${form.ducts.length!==1?"s":""}`}>
-        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
-
-          {form.ducts.map((duct, idx) => {
-            const lined   = duct.lining === "lined";
-            const ductIL  = lined
-              ? calcLinedIL(duct.width_mm, duct.height_mm, duct.length_m, duct.liningThickness_in, duct.coeffA)
-              : calcUnlinedIL(duct.width_mm, duct.height_mm, duct.length_m);
-            const elbowIL = calcElbowIL(duct.width_mm, duct.elbows, lined);
-            const totalIL = combineDuctIL(ductIL, elbowIL);
-            const ductBandObj  = ductIL  ? Object.fromEntries(BAND_KEYS.map((k,i)=>[k, ductIL[i]]))  : null;
-            const elbowBandObj = elbowIL ? Object.fromEntries(BAND_KEYS.map((k,i)=>[k, elbowIL[i]])) : null;
-            const totalBandObj = totalIL ? Object.fromEntries(BAND_KEYS.map((k,i)=>[k, totalIL[i]])) : null;
-            const ri = getElbowRowIdx(duct.width_mm);
-            const elbowTbl = lined ? ELBOW_LINED_TBL : ELBOW_UNLINED_TBL;
-            const hasGeom = Number(duct.width_mm)>0 && Number(duct.height_mm)>0 && Number(duct.length_m)>0;
-
-            return (
-              <div key={idx} style={{ border:"1px solid #E9D5FF", borderRadius:10, background:"#FAFAFF", overflow:"hidden" }}>
-                {/* Duct header */}
-                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 14px", background:"#8B5CF60D", borderBottom:"1px solid #E9D5FF" }}>
-                  <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                    <span style={{ fontSize:11, fontWeight:700, padding:"2px 8px", borderRadius:99, background:"#8B5CF622", color:"#7C3AED", fontFamily:"Inter,sans-serif" }}>#{idx+1}</span>
-                    <input
-                      value={duct.label}
-                      onChange={e=>patchDuct(idx,{label:e.target.value})}
-                      style={{ border:"none", background:"transparent", fontSize:13, fontWeight:700, color:"#0F172A", outline:"none", fontFamily:"Inter,sans-serif", width:130 }}
-                    />
-                  </div>
-                  {form.ducts.length > 1 && (
-                    <button type="button" onClick={()=>removeDuct(idx)}
-                      style={{ display:"flex", alignItems:"center", gap:4, padding:"4px 10px", borderRadius:6, border:"1px solid #FCA5A5", background:"#FEF2F2", color:"#DC2626", fontSize:11, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif" }}>
-                      <Trash2 size={12} /> Remove
-                    </button>
-                  )}
-                </div>
-
-                <div style={{ padding:"14px", display:"flex", flexDirection:"column", gap:12 }}>
-
-                  {/* ① Geometry — all with onLiveChange for instant preview */}
-                  <div style={g4}>
-                    <NumInput label="Width"  value={duct.width_mm}  onChange={v=>patchDuct(idx,{width_mm:v})}  onLiveChange={v=>patchDuct(idx,{width_mm:v})}  unit="mm" step={10} />
-                    <NumInput label="Height" value={duct.height_mm} onChange={v=>patchDuct(idx,{height_mm:v})} onLiveChange={v=>patchDuct(idx,{height_mm:v})} unit="mm" step={10} />
-                    <NumInput label="Length" value={duct.length_m}  onChange={v=>patchDuct(idx,{length_m:v})}  onLiveChange={v=>patchDuct(idx,{length_m:v})}  unit="m"  step={0.5} />
-                    <NumInput label="No. of 90° Elbows" value={duct.elbows} onChange={v=>patchDuct(idx,{elbows:v})} onLiveChange={v=>patchDuct(idx,{elbows:v})} step={1} min={0} />
-                  </div>
-
-                  {/* ② Lining + Termination */}
-                  <div style={g2}>
-                    <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
-                      <label style={{ fontSize:11.5, fontWeight:600, color:"#475569", fontFamily:"Inter,sans-serif" }}>Duct Lining</label>
-                      <div style={{ display:"flex", gap:8 }}>
-                        {[{value:"unlined",label:"Unlined"},{value:"lined",label:"Lined"}].map(opt=>(
-                          <button key={opt.value} type="button" onClick={()=>patchDuct(idx,{lining:opt.value})}
-                            style={{
-                              padding:"7px 18px", borderRadius:8, fontSize:13, fontWeight:600, cursor:"pointer",
-                              fontFamily:"Inter,sans-serif", transition:"all .15s",
-                              border:`1.5px solid ${duct.lining===opt.value?"#8B5CF6":"#E2E8F0"}`,
-                              background:duct.lining===opt.value?"#EDE9FE":"#fff",
-                              color:duct.lining===opt.value?"#7C3AED":"#64748B",
-                            }}>{opt.label}</button>
-                        ))}
-                      </div>
-                    </div>
-                    <SelectInput label="Termination" value={duct.terminationType} onChange={v=>patchDuct(idx,{terminationType:v})}
-                      options={[{value:"wall",label:"In wall / louver"},{value:"free_space",label:"Free space"}]} />
-                  </div>
-
-                  {/* ③ Lined duct extras: thickness + Coeff A override */}
-                  {lined && (
-                    <div style={{ background:"#F8F5FF", borderRadius:8, border:"1px solid #DDD6FE", padding:12, display:"flex", flexDirection:"column", gap:10 }}>
-                      <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", flexWrap:"wrap", gap:8 }}>
-                        <div>
-                          <p style={{ fontSize:12, fontWeight:700, color:"#4C1D95", fontFamily:"Inter,sans-serif", margin:"0 0 2px" }}>
-                            Formula: IL = B × (P/S)<sup>C</sup> × t<sup>D</sup> × l
-                          </p>
-                          <p style={{ fontSize:11, color:"#6D28D9", fontFamily:"Inter,sans-serif", margin:0, lineHeight:1.5 }}>
-                            B = Coeff A (manufacturer) · C = Coeff B (constant) · D = Coeff C (constant)<br/>
-                            t = lining thickness (in) · l = duct length (ft)
-                          </p>
-                        </div>
-                        <div style={{ minWidth:160 }}>
-                          <NumInput label="Lining Thickness" value={duct.liningThickness_in}
-                            onChange={v=>patchDuct(idx,{liningThickness_in:v})}
-                            onLiveChange={v=>patchDuct(idx,{liningThickness_in:v})}
-                            unit="in" step={0.5} min={0.5}/>
-                        </div>
-                      </div>
-
-                      {/* Coeff A override — live */}
-                      <div>
-                        <p style={{ fontSize:10.5, fontWeight:700, color:"#2563EB", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
-                          Override Coeff A (B) per band — leave 0 to use default
-                        </p>
-                        <BandGrid
-                          values={duct.coeffA}
-                          onChange={v=>patchDuctCoeffA(idx,v)}
-                          onLiveChange={v=>patchDuctCoeffA(idx,v)}
-                          highlightColor="#7C3AED"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ④ Elbow IL table — always visible when elbows > 0 */}
-                  {Number(duct.elbows) > 0 && (
-                    <div style={{ background:"#FFFBEB", borderRadius:8, border:"1px solid #FDE68A", padding:12 }}>
-                      <p style={{ fontSize:11.5, fontWeight:700, color:"#92400E", fontFamily:"Inter,sans-serif", margin:"0 0 8px" }}>
-                        Elbow IL Lookup — {lined?"Lined":"Unlined"} · per 90° elbow (dB) · {Number(duct.elbows)} elbow{Number(duct.elbows)!==1?"s":""}
-                        <span style={{ fontWeight:500, color:"#B45309" }}> · highlighted row = current duct width</span>
-                      </p>
-                      <div style={{ overflowX:"auto" }}>
-                        <table style={{ borderCollapse:"collapse", minWidth:520 }}>
-                          <thead>
-                            <tr>
-                              <th style={{ padding:"5px 10px", textAlign:"left", fontSize:10.5, fontWeight:700, color:"#78350F", background:"#FDE68A", border:"1px solid #FCD34D", whiteSpace:"nowrap" }}>Width range</th>
-                              {BANDS.map(b=><th key={b} style={{ padding:"5px 8px", textAlign:"center", fontSize:10.5, fontWeight:700, color:"#78350F", background:"#FDE68A", border:"1px solid #FCD34D", minWidth:44 }}>{b} Hz</th>)}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {elbowTbl.map((row,r)=>(
-                              <tr key={r} style={{ background:r===ri?"#FEF3C7":"#fff" }}>
-                                <td style={{ padding:"5px 10px", fontSize:11.5, fontWeight:r===ri?700:400, color:"#78350F", border:"1px solid #FDE68A", whiteSpace:"nowrap" }}>{ELBOW_WIDTH_RANGES[r]}</td>
-                                {row.map((v,c)=><td key={c} style={{ padding:"5px 8px", textAlign:"center", fontSize:12, fontWeight:r===ri?700:400, color:r===ri?"#92400E":"#374151", border:"1px solid #FDE68A" }}>{v}</td>)}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ⑤ Live IL result preview */}
-                  {hasGeom && (
-                    <div style={{ background:"#F0FDF4", borderRadius:10, border:"1px solid #86EFAC", padding:14 }}>
-                      <p style={{ fontSize:12, fontWeight:700, color:"#15803D", fontFamily:"Plus Jakarta Sans,sans-serif", margin:"0 0 10px", display:"flex", alignItems:"center", gap:6 }}>
-                        <span style={{ fontSize:14 }}>📉</span> Live Duct IL — {lined?"Lined":"Unlined"} · results update instantly
-                      </p>
-
-                      {ductBandObj && (
-                        <div style={{ marginBottom:10 }}>
-                          <p style={{ fontSize:10.5, fontWeight:700, color:"#166534", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
-                            {lined?"Lined Duct IL (dB)":"Unlined Duct IL (dB)"}
-                          </p>
-                          <BandGrid values={ductBandObj} onChange={()=>{}} readOnly highlightColor="#16A34A"/>
-                        </div>
-                      )}
-
-                      {elbowBandObj && (
-                        <div style={{ marginBottom:10 }}>
-                          <p style={{ fontSize:10.5, fontWeight:700, color:"#166534", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
-                            Elbow IL — {Number(duct.elbows)} × 90° elbow{Number(duct.elbows)!==1?"s":""} (dB)
-                          </p>
-                          <BandGrid values={elbowBandObj} onChange={()=>{}} readOnly highlightColor="#16A34A"/>
-                        </div>
-                      )}
-
-                      {ductBandObj && elbowBandObj && totalBandObj && (
-                        <div style={{ borderTop:"1.5px solid #86EFAC", paddingTop:10, marginTop:2 }}>
-                          <p style={{ fontSize:10.5, fontWeight:700, color:"#15803D", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
-                            Total Duct IL — Duct + Elbows (dB)
-                          </p>
-                          <BandGrid values={totalBandObj} onChange={()=>{}} readOnly highlightColor="#047857"/>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Add duct button */}
-          <button type="button" onClick={addDuct}
-            style={{ display:"flex", alignItems:"center", gap:8, padding:"9px 16px", borderRadius:9, border:"1.5px dashed #8B5CF6", background:"#8B5CF608", color:"#7C3AED", fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif", alignSelf:"flex-start" }}>
-            <Plus size={15}/> Add Another Duct
-          </button>
-        </div>
-      </Section>}
-
-      {/* ── 3. End Reflection Factor — only for exhaust/intake paths ── */}
-      {DUCT_PATHS.includes(form.noisePath) && <Section icon={Waves} title="End Reflection Factor" color="#06B6D4" defaultOpen={false}>
-        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
-          <div style={{ background:"#ECFEFF", borderRadius:10, padding:"12px 14px", border:"1px solid #A5F3FC", fontSize:12.5, color:"#0E7490", fontFamily:"Inter,sans-serif" }}>
-            <strong>ERL</strong> = 10·log₁₀[ 1 + (a₁·c₀ / π·f·D)² ] × −1 &nbsp;&nbsp;
-            where D = √(4·Area/π) in ft, a₁ = 0.7, c₀ = 1125.33 ft/s
-          </div>
-          <div style={g2}>
-            <NumInput label="Duct Width"  value={form.erl.width_mm}  onChange={v=>setErl("width_mm",v)}  onLiveChange={v=>setErl("width_mm",v)}  unit="mm" step={10} />
-            <NumInput label="Duct Height" value={form.erl.height_mm} onChange={v=>setErl("height_mm",v)} onLiveChange={v=>setErl("height_mm",v)} unit="mm" step={10} />
-          </div>
-          {(() => {
-            const erlVals = calcERL(form.erl.width_mm, form.erl.height_mm);
-            if (!erlVals) return (
-              <div style={{ fontSize:12.5, color:"#64748B", fontFamily:"Inter,sans-serif", padding:"8px 0" }}>
-                Enter duct width and height to see End Reflection Loss per octave band.
-              </div>
-            );
-            const erlObj = Object.fromEntries(BAND_KEYS.map((k,i)=>[k, erlVals[i]]));
-            return (
-              <div style={{ background:"#ECFEFF", borderRadius:10, padding:"14px", border:"1px solid #A5F3FC" }}>
-                <BandGrid
-                  label="End Reflection Loss (dB)"
-                  values={erlObj}
-                  onChange={()=>{}}
-                  readOnly
-                  highlightColor="#0891B2"
-                />
-              </div>
-            );
-          })()}
-        </div>
-      </Section>}
-
-      {/* ── 4 & 5. Space Room OR Distance Effect — toggle ── */}
-      <div style={{ background:"#fff", borderRadius:12, border:"1px solid #E2E8F0", padding:"13px 16px" }}>
-        <p style={{ fontSize:11, fontWeight:700, color:"#475569", textTransform:"uppercase", letterSpacing:".05em", fontFamily:"Inter,sans-serif", margin:"0 0 10px" }}>
-          Room / Distance Method — choose one
-        </p>
-        <div style={{ display:"flex", gap:8 }}>
-          {[{value:"spaceRoom",label:"Space Room"},{value:"distanceEffect",label:"Distance Effect"}].map(opt=>(
-            <button key={opt.value} type="button" onClick={()=>setForm(f=>({...f,roomOrDistance:opt.value}))}
-              style={{
-                padding:"7px 18px", borderRadius:8,
-                border:`1.5px solid ${form.roomOrDistance===opt.value?"#3B82F6":"#E2E8F0"}`,
-                background:form.roomOrDistance===opt.value?"#EFF6FF":"#fff",
-                color:form.roomOrDistance===opt.value?"#2563EB":"#64748B",
-                fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif", transition:"all .15s",
-              }}>{opt.label}</button>
-          ))}
-        </div>
-      </div>
-
-      {form.roomOrDistance === "spaceRoom" && <Section icon={Box} title="Space Room" color="#3B82F6" defaultOpen={false}>
-        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
-          <div style={g4}>
-            <NumInput label="Length"          value={form.room.length_m}   onChange={v=>setRm("length_m",v)}   onLiveChange={v=>setRm("length_m",v)}   unit="m" step={0.5} />
-            <NumInput label="Width"           value={form.room.width_m}    onChange={v=>setRm("width_m",v)}    onLiveChange={v=>setRm("width_m",v)}    unit="m" step={0.5} />
-            <NumInput label="Ceiling Height"  value={form.room.height_m}   onChange={v=>setRm("height_m",v)}   onLiveChange={v=>setRm("height_m",v)}   unit="m" step={0.5} />
-            <NumInput label="Distance to Receiver" value={form.room.distance_m} onChange={v=>setRm("distance_m",v)} onLiveChange={v=>setRm("distance_m",v)} unit="m" step={0.5} min={0.5} />
-          </div>
-          <div style={{ background:"#EFF6FF", borderRadius:10, padding:"10px 14px", border:"1px solid #BFDBFE", display:"flex", alignItems:"flex-start", gap:8, fontSize:12.5, color:"#1D4ED8", fontFamily:"Inter,sans-serif" }}>
-            <Info size={15} style={{ marginTop:1, flexShrink:0 }} />
-            <span>Schultz Room Equation: L<sub>p</sub> = L<sub>w</sub> − 10·log(r) − 5·log(V) − 3·log(f) + 12 &nbsp;·&nbsp; Volume = {round1((form.room.length_m||0)*(form.room.width_m||0)*(form.room.height_m||0))} m³</span>
-          </div>
-          {schultzBandObj ? (
-            <div style={{ background:"#EFF6FF", borderRadius:10, padding:"14px", border:"1px solid #BFDBFE" }}>
-              <BandGrid label="Live Schultz Offset per Octave Band (dB)" values={schultzBandObj} onChange={()=>{}} readOnly highlightColor="#3B82F6"/>
-            </div>
-          ) : (
-            <div style={{ fontSize:12.5, color:"#64748B", fontFamily:"Inter,sans-serif", padding:"8px 0" }}>
-              Enter room dimensions and distance to see live Schultz correction per octave band.
-            </div>
-          )}
-        </div>
-      </Section>}
-
-      {form.roomOrDistance === "distanceEffect" && <Section icon={Navigation} title="Distance Effect" color="#10B981" defaultOpen={false}>
-        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
-          <div style={{ background:"#ECFDF5", borderRadius:10, padding:"12px 14px", border:"1px solid #A7F3D0", fontSize:12.5, color:"#065F46", fontFamily:"Inter,sans-serif" }}>
-            <strong>IL</strong> = 10·log₁₀(Q / 4πr²) &nbsp;&nbsp;
-            where Q = directivity factor, r = distance from source to receiver (m)
-          </div>
-          <div style={g2}>
-            <NumInput label="Distance to Receiver" value={form.distanceEffect.distance_m}  onChange={v=>setDE("distance_m",v)}  onLiveChange={v=>setDE("distance_m",v)}  unit="m" step={0.5} min={0.1} />
-            <SelectInput label="Directivity Q" value={form.distanceEffect.directivity} onChange={v=>setDE("directivity",parseFloat(v))}
-              options={[
-                {value:1, label:"Q=1 (free field / open space 4π)"},
-                {value:2, label:"Q=2 (half space 2π — near wall/ground)"},
-                {value:4, label:"Q=4 (quarter space — corner)"},
-                {value:8, label:"Q=8 (eighth space — tri-corner)"},
-              ]} />
-          </div>
-          {(() => {
-            const deObj = calcDistanceEffect(form.distanceEffect.distance_m, form.distanceEffect.directivity);
-            if (!deObj) return null;
-            const singleVal = deObj[BAND_KEYS[0]];
-            return (
-              <div style={{ background:"#ECFDF5", borderRadius:10, padding:"14px", border:"1px solid #A7F3D0" }}>
-                <p style={{ fontSize:11.5, fontWeight:700, color:"#065F46", fontFamily:"Inter,sans-serif", margin:"0 0 8px" }}>
-                  Distance Correction = {singleVal} dB &nbsp;
-                  <span style={{ fontWeight:400, color:"#047857" }}>(same value for all octave bands — frequency-independent)</span>
-                </p>
-                <BandGrid label="Distance Effect IL (dB)" values={deObj} onChange={()=>{}} readOnly highlightColor="#059669"/>
-              </div>
-            );
-          })()}
-        </div>
-      </Section>}
-
-      {/* ── 6. Receiver ── */}
-      <Section icon={MapPin} title="Receiver Location" color="#EF4444">
-        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
-          <div>
-            <TextInput label="Receiver Description" value={form.receiver.description} onChange={v=>setRc("description",v)} placeholder="e.g. 3m from exhaust louver at nearest facade" />
-          </div>
-
-          {/* ── Rating Curve selector: NC / NR / dB(A) ── */}
-          <div style={{ display:"flex", alignItems:"flex-start", gap:12, flexWrap:"wrap" }}>
-            <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
-              <label style={{ fontSize:11.5, fontWeight:600, color:"#475569", fontFamily:"Inter,sans-serif" }}>Rating Method</label>
-              <div style={{ display:"flex", gap:6 }}>
-                {[["NC","NC"],["NR","NR"],["dBA","dB(A) Limit"]].map(([val,label])=>(
-                  <button key={val} type="button" onClick={()=>setRc("ncNrChoice",val)}
-                    style={{
-                      padding:"8px 16px", borderRadius:8, fontSize:12.5, fontWeight:700,
-                      fontFamily:"Inter,sans-serif", cursor:"pointer",
-                      border:`1.5px solid ${form.receiver.ncNrChoice===val?"#EF4444":"#E2E8F0"}`,
-                      background:form.receiver.ncNrChoice===val?"#FEF2F2":"#fff",
-                      color:form.receiver.ncNrChoice===val?"#EF4444":"#64748B",
-                      transition:"all .15s", whiteSpace:"nowrap",
-                    }}>{label}</button>
-                ))}
-              </div>
-            </div>
-
-            {/* Value input — changes based on method */}
-            {form.receiver.ncNrChoice==="NC" && (
-              <div style={{ flex:1, minWidth:140 }}>
-                <NumInput label="Required NC" value={form.receiver.requiredNC}
-                  onChange={v=>{ setRc("requiredNC",v); setLiveNCValue(v); }}
-                  onLiveChange={v=>setLiveNCValue(v)}
-                  step={1} unit="NC" min={15} />
-              </div>
-            )}
-            {form.receiver.ncNrChoice==="NR" && (
-              <div style={{ flex:1, minWidth:140 }}>
-                <NumInput label="Required NR" value={form.receiver.requiredNR}
-                  onChange={v=>{ setRc("requiredNR",v); setLiveNRValue(v); }}
-                  onLiveChange={v=>setLiveNRValue(v)}
-                  step={1} unit="NR" min={0} />
-              </div>
-            )}
-            {form.receiver.ncNrChoice==="dBA" && (
-              <div style={{ flex:1, minWidth:140 }}>
-                <NumInput label="dB(A) Limit" value={form.receiver.required_dba} onChange={v=>setRc("required_dba",v)} onLiveChange={v=>setRc("required_dba",v)} step={1} unit="dB(A)" />
-              </div>
-            )}
-          </div>
-
-          {/* Band previews removed — values shown inline in summary table */}
-
+  // Summary / assessment tables (rendered in Receiver Location and in the Results tab)
+  const SummaryTables = (
+    <>
           {/* ── Summary Table — NC mode ── */}
           {form.receiver.ncNrChoice === "NC" && (() => {
             const reqNC      = liveNCValue || 50;
@@ -3431,6 +2766,780 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
               </div>
             );
           })()}
+    </>
+  );
+
+  // ── Calculation Results tab (FCU-style) ──
+  const ResultsTab = (
+    <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
+      <Section icon={MapPin} title={`Calculation Results — ${NOISE_PATHS.find(p=>p.value===activePathKey)?.label || ""}`} color="#EF4444">
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          {form.receiver.description ? (
+            <p style={{ fontSize:12.5, color:"#475569", fontFamily:"Inter,sans-serif", margin:0 }}>
+              Receiver: <strong>{form.receiver.description}</strong>
+            </p>
+          ) : null}
+          <BandGrid label="Total Lp at Receiver Location (dB)" values={liveLp} onChange={()=>{}} readOnly highlightColor="#DC2626"/>
+          {SummaryTables}
+        </div>
+      </Section>
+    </div>
+  );
+
+  const TAB = ({ id, label }) => (
+    <button onClick={()=>setTab(id)} type="button"
+      style={{ padding:"9px 20px", fontSize:13.5, fontWeight:tab===id?700:500, border:"none", borderBottom:`2.5px solid ${tab===id?"#6366F1":"transparent"}`, color:tab===id?"#6366F1":"#64748B", background:"none", cursor:"pointer", fontFamily:"Inter,sans-serif" }}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
+
+      {/* Suppress spinners */}
+      <style>{`
+        @keyframes spin{to{transform:rotate(360deg)}}
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button { display:none; -webkit-appearance:none; }
+        input[type=number] { -moz-appearance:textfield; }
+      `}</style>
+
+      {/* ── Title row with Download button (top) ── */}
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
+        <h2 style={{ fontFamily:"Plus Jakarta Sans,sans-serif", fontWeight:800, fontSize:18, color:"#0F172A", margin:0 }}>
+          {equipmentType === "Pump" ? "Pump" : "DG"} — Noise Assessment
+        </h2>
+        <motion.button onClick={()=>setShowDownloadModal(true)} type="button"
+          whileHover={{scale:1.02,y:-1}} whileTap={{scale:0.98}}
+          style={{ display:"flex", alignItems:"center", gap:8, padding:"9px 20px", borderRadius:10, border:"1.5px solid #6366F1", background:"linear-gradient(135deg,#6366F1,#4F46E5)", color:"#fff", fontSize:14, fontWeight:700, fontFamily:"Plus Jakarta Sans,sans-serif", cursor:"pointer" }}>
+          <Download size={16}/>
+          Download
+        </motion.button>
+      </div>
+
+      {/* ── Tabs: Input Form / Calculation Results ── */}
+      <div style={{ display:"flex", borderBottom:"1.5px solid #E2E8F0", gap:4 }}>
+        <TAB id="input" label="Input Form"/>
+        <TAB id="results" label="Calculation Results"/>
+      </div>
+
+      {/* ── Equipment Type Toggle — DG | Pump ── */}
+      <div style={{ background:"#fff", borderRadius:12, border:"1px solid #E2E8F0", padding:"13px 16px" }}>
+        <p style={{ fontSize:11, fontWeight:700, color:"#475569", textTransform:"uppercase", letterSpacing:".05em", fontFamily:"Inter,sans-serif", margin:"0 0 10px" }}>
+          Equipment Type
+        </p>
+        <div style={{ display:"flex", gap:8 }}>
+          {[{ value:"DG", label:"DG (Generator)" }, { value:"Pump", label:"Pump" }].map(et => (
+            <button key={et.value} type="button"
+              onClick={() => {
+                setEquipmentType(et.value);
+                // If switching to Pump and current tab is exhaust/intake, switch to through_wall
+                if (et.value === "Pump" && ["exhaust","intake"].includes(activePathKey)) {
+                  setActivePathKey("through_wall");
+                }
+              }}
+              style={{
+                padding:"8px 22px", borderRadius:8,
+                border:`1.5px solid ${equipmentType===et.value?"#0E9F8E":"#E2E8F0"}`,
+                background:equipmentType===et.value?"#E3F8F5":"#fff",
+                color:equipmentType===et.value?"#0E9F8E":"#64748B",
+                fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"Inter,sans-serif", transition:"all .15s",
+              }}>{et.label}</button>
+          ))}
+        </div>
+        {equipmentType === "Pump" && (
+          <p style={{ fontSize:10.5, color:"#F59E0B", margin:"8px 0 0", fontFamily:"Inter,sans-serif" }}>
+            <strong>Pump mode:</strong> Exhaust Air and Intake Air paths are hidden.
+          </p>
+        )}
+      </div>
+
+      {/* ── Noise Path Tabs — each tab is fully independent ── */}
+      <div style={{ background:"#fff", borderRadius:12, border:"1px solid #E2E8F0", padding:"13px 16px" }}>
+        <p style={{ fontSize:11, fontWeight:700, color:"#475569", textTransform:"uppercase", letterSpacing:".05em", fontFamily:"Inter,sans-serif", margin:"0 0 10px" }}>
+          Noise Path &nbsp;
+          <span style={{ fontSize:10, fontWeight:400, color:"#94A3B8", textTransform:"none", letterSpacing:0 }}>
+            — each tab is completely independent
+          </span>
+        </p>
+        <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+          {NOISE_PATHS
+            .filter(p => equipmentType === "Pump" ? !["exhaust","intake"].includes(p.value) : true)
+            .map(p=>(
+              <button key={p.value} type="button"
+                onClick={()=>setActivePathKey(p.value)}
+                style={{
+                  padding:"7px 16px", borderRadius:8,
+                  border:`1.5px solid ${activePathKey===p.value?"#0E9F8E":"#E2E8F0"}`,
+                  background:activePathKey===p.value?"#E3F8F5":"#fff",
+                  color:activePathKey===p.value?"#0E9F8E":"#64748B",
+                  fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif", transition:"all .15s",
+                }}>{p.label}</button>
+            ))}
+        </div>
+        <p style={{ fontSize:10.5, color:"#94A3B8", margin:"8px 0 0", fontFamily:"Inter,sans-serif" }}>
+          Active: <strong style={{ color:"#0E9F8E" }}>{NOISE_PATHS.find(p=>p.value===activePathKey)?.label}</strong>
+          &nbsp;· Editing this sheet does not affect any other path.
+        </p>
+      </div>
+
+      {tab==='results' && ResultsTab}
+
+      {tab==='input' && (<>
+      {/* ── 1. Equipment Data (Multi-Equipment) ── */}
+      <Section icon={Zap} title={equipmentType === "Pump" ? "Pump Data" : "Generator Data"} color="#0E9F8E">
+        <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+
+          {/* Equipment cards — DG: single card only; Pump: multiple */}
+          {(form.generators || [defaultEquipment()]).slice(0, equipmentType === "DG" ? 1 : undefined).map((gen, idx) => (
+            <div key={idx} style={{ background:"#F8FAFC", borderRadius:12, border:"1.5px solid #E2E8F0", padding:"16px" }}>
+              {/* Card header — only shown for Pump (multi-equipment) */}
+              {equipmentType === "Pump" && (
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+                <span style={{ fontSize:13, fontWeight:700, color:"#0E9F8E", fontFamily:"Inter,sans-serif" }}>
+                  Pump #{idx + 1}
+                </span>
+                {(form.generators || []).length > 1 && (
+                  <button type="button" onClick={() => removeEquipment(idx)}
+                    style={{
+                      display:"flex", alignItems:"center", gap:4,
+                      padding:"4px 10px", borderRadius:7, border:"1px solid #FCA5A5",
+                      background:"#FEF2F2", color:"#EF4444", fontSize:12, fontWeight:600,
+                      cursor:"pointer", fontFamily:"Inter,sans-serif",
+                    }}>
+                    <Trash2 size={13}/> Remove
+                  </button>
+                )}
+              </div>
+              )}
+
+              {/* Fields */}
+              <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
+                <div style={g2}>
+                  <TextInput label="Equipment ID" value={gen.equipmentId} onChange={v=>setGenField(idx,"equipmentId",v)} placeholder="e.g. 1100KVA STANDBY GEN"/>
+                  <TextInput label="Model Number" value={gen.modelNumber}  onChange={v=>setGenField(idx,"modelNumber",v)}  placeholder="e.g. 12M26D968E200"/>
+                </div>
+                <div style={g3}>
+                  <NumInput  label="Rated kVA"    value={gen.ratedKva}    onChange={v=>setGenField(idx,"ratedKva",v)}    unit="kVA" step={1}/>
+                  <NumInput  label="Overall SWL"  value={gen.swl_dba}     onChange={v=>setGenField(idx,"swl_dba",v)}     unit="dB(A)" step={0.1}/>
+                  <TextInput label="Building Ref" value={gen.buildingRef} onChange={v=>setGenField(idx,"buildingRef",v)} placeholder="e.g. Ground Floor"/>
+                </div>
+
+                {/* Noise Data Type */}
+                <div>
+                  <p style={{ fontSize:12, fontWeight:700, color:"#334155", fontFamily:"Plus Jakarta Sans,sans-serif", margin:"0 0 8px" }}>Noise Data Type</p>
+                  <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+                    {NOISE_INPUT_TYPES.map(t => (
+                      <button key={t.value} type="button" onClick={()=>setGenField(idx,"noiseInputType",t.value)}
+                        style={{
+                          padding:"7px 14px", borderRadius:8,
+                          border:`1.5px solid ${gen.noiseInputType===t.value?"#0E9F8E":"#E2E8F0"}`,
+                          background:gen.noiseInputType===t.value?"#E3F8F5":"#fff",
+                          color:gen.noiseInputType===t.value?"#0E9F8E":"#64748B",
+                          fontSize:13, fontWeight:600, cursor:"pointer",
+                          fontFamily:"Inter,sans-serif", transition:"all .15s",
+                        }}>{t.label}</button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Measurement distance — only for SPL modes */}
+                {DISTANCE_MODES.includes(gen.noiseInputType) && (
+                  <div style={{ maxWidth:220 }}>
+                    <NumInput label="Measurement Distance (r)" value={gen.measurementDistance_m}
+                      onChange={v=>setGenField(idx,"measurementDistance_m",v)} unit="m" step={0.1} min={0.1}/>
+                  </div>
+                )}
+
+                {/* Octave Band Input */}
+                <div style={{ background:"#fff", borderRadius:10, padding:"14px 16px", border:"1px solid #E2E8F0" }}>
+                  <BandGrid
+                    label={{
+                      swl_dba:"SWL per Band — dB(A)",
+                      spl_db: "SPL per Band — dB @ measurement distance r",
+                      spl_dba:"SPL per Band — dB(A) @ measurement distance r",
+                      swl_db: "SWL per Band — dB re 1pW",
+                    }[gen.noiseInputType]}
+                    values={gen.rawBand}
+                    onChange={v => setGenBand(idx, v)}
+                  />
+                  <ConversionPreviewTable
+                    noiseInputType={gen.noiseInputType}
+                    rawBand={gen.rawBand}
+                    distance_m={gen.measurementDistance_m}
+                    resultBand={gen.swl}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* Add Equipment button — Pump only */}
+          {equipmentType === "Pump" && (
+            <button type="button" onClick={addEquipment}
+              style={{
+                display:"flex", alignItems:"center", gap:6,
+                padding:"9px 18px", borderRadius:9, border:"1.5px dashed #0E9F8E",
+                background:"#E3F8F5", color:"#0E9F8E", fontSize:13, fontWeight:700,
+                cursor:"pointer", fontFamily:"Inter,sans-serif", alignSelf:"flex-start",
+                transition:"all .15s",
+              }}>
+              <Plus size={16}/> Add Pump
+            </button>
+          )}
+
+          {/* Combined SWL preview — Pump only, when multiple equipment */}
+          {equipmentType === "Pump" && (form.generators || []).length > 1 && (() => {
+            const combined = combineEquipmentSWL(form.generators || []);
+            return (
+              <div style={{ background:"#ECFDF5", borderRadius:10, padding:"14px 16px", border:"1px solid #A7F3D0" }}>
+                <p style={{ fontSize:11, fontWeight:700, color:"#065F46", margin:"0 0 12px", fontFamily:"Inter,sans-serif", textTransform:"uppercase", letterSpacing:".04em" }}>
+                  Combined SWL — Logarithmic Sum &nbsp;
+                  <span style={{ fontWeight:400, textTransform:"none", letterSpacing:0, color:"#059669" }}>
+                    [10·log₁₀(Σ 10^(SWL/10))]
+                  </span>
+                </p>
+                <div style={{ overflowX:"auto" }}>
+                  <table style={{ borderCollapse:"collapse", width:"100%", minWidth:580, fontFamily:"Inter,sans-serif", fontSize:12 }}>
+                    <thead>
+                      <tr>
+                        {BANDS.map(b => (
+                          <th key={b} style={{ border:"1px solid #A7F3D0", padding:"6px 8px", background:"#D1FAE5", color:"#065F46", textAlign:"center", fontWeight:700 }}>{b} Hz</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        {BAND_KEYS.map(k => (
+                          <td key={k} style={{ border:"1px solid #A7F3D0", padding:"7px 8px", textAlign:"center", fontWeight:700, color:"#065F46", background:"#ECFDF5" }}>
+                            {fmt2(Number(combined[k]) || 0)}
+                          </td>
+                        ))}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p style={{ fontSize:10.5, color:"#059669", margin:"8px 0 0", fontFamily:"Inter,sans-serif" }}>
+                  This combined SWL is used for all downstream calculations.
+                </p>
+              </div>
+            );
+          })()}
+        </div>
+      </Section>
+
+      {/* ── Transmission Loss — Through Wall / Door / Ceiling ── */}
+      {(form.noisePath === "through_wall" || form.noisePath === "through_door" ||
+        form.noisePath === "through_ceiling_above" || form.noisePath === "through_ceiling_below") && (() => {
+
+        const isWall    = form.noisePath === "through_wall";
+        const isDoor    = form.noisePath === "through_door";
+        const ceilLabel = form.noisePath === "through_ceiling_above" ? "Ceiling Above" : "Ceiling Below";
+        const sectionLabel = isWall ? "Through Wall" : isDoor ? "Through Door" : `Through ${ceilLabel}`;
+
+        // Color / accent per path
+        const color     = isWall ? "#3B82F6" : isDoor ? "#8B5CF6" : "#0E9F8E";
+        const bgLight   = isWall ? "#EFF6FF"  : isDoor ? "#F5F3FF"  : "#ECFDF5";
+        const border    = isWall ? "#BFDBFE"  : isDoor ? "#DDD6FE"  : "#A7F3D0";
+        const textColor = isWall ? "#1D4ED8"  : isDoor ? "#6D28D9"  : "#065F46";
+        const chipBg    = isWall ? "#DBEAFE"  : isDoor ? "#EDE9FE"  : "#D1FAE5";
+
+        // Keys for this path
+        const labelKey  = isWall ? "wall_label"    : isDoor ? "door_label"    : "ceiling_label";
+        const stcKey    = isWall ? "wall_stc"       : isDoor ? "door_stc"       : null;
+        const typeLabel = isWall ? "Wall Type"      : isDoor ? "Door Type"      : "Ceiling Type";
+
+        // Wall/Door: STC value (right table, green dbaTotal column) → Transmission Loss bands
+        const stcVal   = stcKey ? (Number(form.throughPath?.[stcKey]) || (isWall ? 45 : 35)) : null;
+        const stcRow   = stcVal != null ? findRowByDbaTotal(stcVal) : null;
+        const stcNC    = stcRow ? stcRow.nc : null;
+        const dbaArr   = stcRow ? stcRow.dba : null;
+
+        // Ceiling: manual per-band TL values
+        const ceilingBands = form.throughPath?.ceiling_bands || { ...EMPTY_BAND };
+
+        return (
+          <Section icon={Layers} title={`Transmission Loss — ${sectionLabel}`} color={color}>
+            <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+
+              {/* Construction type — free text input, stored to backend */}
+              <div>
+                <p style={{ fontSize:12, fontWeight:700, color:"#334155", fontFamily:"Plus Jakarta Sans,sans-serif", margin:"0 0 6px" }}>
+                  {typeLabel}
+                </p>
+                <input
+                  type="text"
+                  placeholder={isWall ? "e.g. 230mm Brick Wall" : isDoor ? "e.g. Solid Core Timber Door" : "e.g. 150mm Concrete Slab"}
+                  value={form.throughPath?.[labelKey] ?? ""}
+                  onChange={e => setTP(labelKey, e.target.value)}
+                  style={{
+                    width:"100%", maxWidth:380, padding:"9px 13px", borderRadius:9, fontSize:13.5,
+                    fontFamily:"Inter,sans-serif", border:"1.5px solid #E2E8F0", outline:"none",
+                    background:"#F8FAFC", color:"#1E293B", boxSizing:"border-box",
+                    transition:"border .15s",
+                  }}
+                  onFocus={e=>{ e.target.style.borderColor=color; e.target.style.background="#fff"; }}
+                  onBlur={e=>{ e.target.style.borderColor="#E2E8F0"; e.target.style.background="#F8FAFC"; }}
+                />
+                <p style={{ fontSize:11, color:"#94A3B8", margin:"5px 0 0", fontFamily:"Inter,sans-serif" }}>
+                  Describe the construction — saved to report.
+                </p>
+              </div>
+
+              {/* Wall / Door: STC input + auto band lookup */}
+              {!isDoor && !isWall ? null : (
+                <>
+                  <div style={{ maxWidth:220 }}>
+                    <NumInput
+                      label="STC / dB(A) Total"
+                      value={stcVal}
+                      onChange={v=>setTP(stcKey,v)}
+                      onLiveChange={v=>setTP(stcKey,v)}
+                      unit="" step={1}
+                    />
+                  </div>
+                  <p style={{ fontSize:11, color:"#94A3B8", margin:"-8px 0 0", fontFamily:"Inter,sans-serif" }}>
+                    Enter the dB(A) total (green column, right table) — band values are looked up automatically.
+                  </p>
+
+                  {/* Per-band dB(A) yellow values — Transmission Loss */}
+                  <div style={{ background:bgLight, borderRadius:10, padding:"14px 16px", border:`1px solid ${border}` }}>
+                    <p style={{ fontSize:11, fontWeight:700, color:textColor, margin:"0 0 12px",
+                      fontFamily:"Inter,sans-serif", textTransform:"uppercase", letterSpacing:".04em" }}>
+                      dB(A) Transmission Loss
+                    </p>
+                    <div style={{ display:"grid", gridTemplateColumns:"repeat(8,1fr)", gap:5 }}>
+                      {BANDS.map((b,i) => (
+                        <div key={b} style={{ textAlign:"center" }}>
+                          <div style={{ fontSize:10, fontWeight:700, color:"#64748B",
+                            fontFamily:"Inter,sans-serif", marginBottom:4 }}>{b} Hz</div>
+                          <div style={{ background:"#FEF9C3", color:"#92400E", borderRadius:6, padding:"7px 2px",
+                            fontSize:13, fontWeight:700, fontFamily:"Inter,sans-serif", border:"1px solid #FDE68A" }}>
+                            {dbaArr ? dbaArr[i] : "—"}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Ceiling: STC input + manual per-band TL input */}
+              {(form.noisePath === "through_ceiling_above" || form.noisePath === "through_ceiling_below") && (
+                <>
+                  {/* Manual per-band TL */}
+                  <div style={{ background:bgLight, borderRadius:10, padding:"14px 16px", border:`1px solid ${border}` }}>
+                    <p style={{ fontSize:11, fontWeight:700, color:textColor, margin:"0 0 4px",
+                      fontFamily:"Inter,sans-serif", textTransform:"uppercase", letterSpacing:".04em" }}>
+                      Transmission Loss — Enter dB per band
+                    </p>
+                    <p style={{ fontSize:11, color:"#94A3B8", margin:"0 0 12px", fontFamily:"Inter,sans-serif" }}>
+                      Type the TL value for each octave band manually.
+                    </p>
+                    <BandGrid
+                      values={ceilingBands}
+                      onChange={v => setForm(f => ({ ...f, throughPath:{ ...f.throughPath, ceiling_bands:v } }))}
+                      onLiveChange={v => setForm(f => ({ ...f, throughPath:{ ...f.throughPath, ceiling_bands:v } }))}
+                      highlightColor={color}
+                    />
+                  </div>
+                </>
+              )}
+
+            </div>
+          </Section>
+        );
+      })()}
+
+
+      {/* ── 2. Duct(s) — only for exhaust/intake paths ── */}
+      {DUCT_PATHS.includes(form.noisePath) && <Section icon={Wind} title={`Duct(s) / Opening`} color="#8B5CF6"
+        badge={`${form.ducts.length} duct${form.ducts.length!==1?"s":""}`}>
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+
+          {form.ducts.map((duct, idx) => {
+            const lined   = duct.lining === "lined";
+            const ductIL  = lined
+              ? calcLinedIL(duct.width_mm, duct.height_mm, duct.length_m, duct.liningThickness_in, duct.coeffA)
+              : calcUnlinedIL(duct.width_mm, duct.height_mm, duct.length_m);
+            const elbowIL = calcElbowIL(duct.width_mm, duct.elbows, lined);
+            const prevDuctB = idx > 0 ? form.ducts[idx-1] : null;
+            const branchDBv = (duct.branchIncluded && prevDuctB) ? calcBranchIL(duct.width_mm, duct.height_mm, prevDuctB.width_mm, prevDuctB.height_mm) : 0;
+            const totalIL0 = combineDuctIL(ductIL, elbowIL);
+            const totalIL = (branchDBv !== 0) ? BAND_KEYS.map((_,i)=>Math.round(((totalIL0?totalIL0[i]:0)+branchDBv)*100)/100) : totalIL0;
+            const ductBandObj  = ductIL  ? Object.fromEntries(BAND_KEYS.map((k,i)=>[k, ductIL[i]]))  : null;
+            const elbowBandObj = elbowIL ? Object.fromEntries(BAND_KEYS.map((k,i)=>[k, elbowIL[i]])) : null;
+            const totalBandObj = totalIL ? Object.fromEntries(BAND_KEYS.map((k,i)=>[k, totalIL[i]])) : null;
+            const ri = getElbowRowIdx(duct.width_mm);
+            const elbowTbl = lined ? ELBOW_LINED_TBL : ELBOW_UNLINED_TBL;
+            const hasGeom = Number(duct.width_mm)>0 && Number(duct.height_mm)>0 && Number(duct.length_m)>0;
+
+            return (
+              <div key={idx} style={{ border:"1px solid #E9D5FF", borderRadius:10, background:"#FAFAFF", overflow:"hidden" }}>
+                {/* Duct header */}
+                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 14px", background:"#8B5CF60D", borderBottom:"1px solid #E9D5FF" }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                    <span style={{ fontSize:11, fontWeight:700, padding:"2px 8px", borderRadius:99, background:"#8B5CF622", color:"#7C3AED", fontFamily:"Inter,sans-serif" }}>#{idx+1}</span>
+                    <input
+                      value={duct.label}
+                      onChange={e=>patchDuct(idx,{label:e.target.value})}
+                      style={{ border:"none", background:"transparent", fontSize:13, fontWeight:700, color:"#0F172A", outline:"none", fontFamily:"Inter,sans-serif", width:130 }}
+                    />
+                  </div>
+                  {form.ducts.length > 1 && (
+                    <button type="button" onClick={()=>removeDuct(idx)}
+                      style={{ display:"flex", alignItems:"center", gap:4, padding:"4px 10px", borderRadius:6, border:"1px solid #FCA5A5", background:"#FEF2F2", color:"#DC2626", fontSize:11, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif" }}>
+                      <Trash2 size={12} /> Remove
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ padding:"14px", display:"flex", flexDirection:"column", gap:12 }}>
+
+                  {/* ① Geometry — all with onLiveChange for instant preview */}
+                  <div style={g4}>
+                    <NumInput label="Width"  value={duct.width_mm}  onChange={v=>patchDuct(idx,{width_mm:v})}  onLiveChange={v=>patchDuct(idx,{width_mm:v})}  unit="mm" step={10} />
+                    <NumInput label="Height" value={duct.height_mm} onChange={v=>patchDuct(idx,{height_mm:v})} onLiveChange={v=>patchDuct(idx,{height_mm:v})} unit="mm" step={10} />
+                    <NumInput label="Length" value={duct.length_m}  onChange={v=>patchDuct(idx,{length_m:v})}  onLiveChange={v=>patchDuct(idx,{length_m:v})}  unit="m"  step={0.5} />
+                    <NumInput label="No. of 90° Elbows" value={duct.elbows} onChange={v=>patchDuct(idx,{elbows:v})} onLiveChange={v=>patchDuct(idx,{elbows:v})} step={1} min={0} />
+                  </div>
+
+                  {/* Branch toggle — only from Duct 2 onwards */}
+                  {idx>0&&(
+                    <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
+                      <span style={{ fontSize:12, fontWeight:600, color:"#475569", fontFamily:"Inter,sans-serif" }}>Branch Power Division:</span>
+                      <div style={{ display:"flex", gap:6 }}>
+                        {[{v:true,label:"Included"},{v:false,label:"Not Included"}].map(o=>(
+                          <button key={String(o.v)} type="button" onClick={()=>patchDuct(idx,{branchIncluded:o.v})}
+                            style={{ padding:"4px 12px", borderRadius:99, fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:"Inter,sans-serif",
+                              border:`1.5px solid ${(!!duct.branchIncluded)===o.v?"#8B5CF6":"#CBD5E1"}`,
+                              background:(!!duct.branchIncluded)===o.v?"#8B5CF6":"#F8FAFC",
+                              color:(!!duct.branchIncluded)===o.v?"#fff":"#64748B" }}>
+                            {o.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {idx>0&&duct.branchIncluded&&(
+                    <div style={{ padding:"8px 10px", borderRadius:8, border:"1px solid #E9D5FF", background:"#F8FAFC", fontSize:11.5, color:"#475569", fontFamily:"Inter,sans-serif" }}>
+                      Branch: <strong>{duct.width_mm}×{duct.height_mm} mm</strong> (this duct) &nbsp;|&nbsp; Upstream: previous duct dims (auto)
+                    </div>
+                  )}
+                  {idx>0&&duct.branchIncluded&&prevDuctB&&(
+                    <div style={{ padding:"8px 10px", borderRadius:8, background:"#fff", border:"1px solid #E9D5FF", fontSize:11.5, color:"#334155", fontFamily:"Inter,sans-serif" }}>
+                      A_branch = {Math.round(mmToFt(duct.width_mm)*mmToFt(duct.height_mm)*100)/100} ft²&nbsp;|&nbsp;
+                      A_upstream = {Math.round(mmToFt(prevDuctB.width_mm)*mmToFt(prevDuctB.height_mm)*100)/100} ft²&nbsp;|&nbsp;
+                      <strong>Branch IL = {branchDBv} dB</strong>
+                    </div>
+                  )}
+
+                  {/* ② Lining + Termination */}
+                  <div style={g2}>
+                    <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+                      <label style={{ fontSize:11.5, fontWeight:600, color:"#475569", fontFamily:"Inter,sans-serif" }}>Duct Lining</label>
+                      <div style={{ display:"flex", gap:8 }}>
+                        {[{value:"unlined",label:"Unlined"},{value:"lined",label:"Lined"}].map(opt=>(
+                          <button key={opt.value} type="button" onClick={()=>patchDuct(idx,{lining:opt.value})}
+                            style={{
+                              padding:"7px 18px", borderRadius:8, fontSize:13, fontWeight:600, cursor:"pointer",
+                              fontFamily:"Inter,sans-serif", transition:"all .15s",
+                              border:`1.5px solid ${duct.lining===opt.value?"#8B5CF6":"#E2E8F0"}`,
+                              background:duct.lining===opt.value?"#EDE9FE":"#fff",
+                              color:duct.lining===opt.value?"#7C3AED":"#64748B",
+                            }}>{opt.label}</button>
+                        ))}
+                      </div>
+                    </div>
+                    <SelectInput label="Termination" value={duct.terminationType} onChange={v=>patchDuct(idx,{terminationType:v})}
+                      options={[{value:"wall",label:"In wall / louver"},{value:"free_space",label:"Free space"}]} />
+                  </div>
+
+                  {/* ③ Lined duct extras: thickness + Coeff A override */}
+                  {lined && (
+                    <div style={{ background:"#F8F5FF", borderRadius:8, border:"1px solid #DDD6FE", padding:12, display:"flex", flexDirection:"column", gap:10 }}>
+                      <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", flexWrap:"wrap", gap:8 }}>
+                        <div>
+                          <p style={{ fontSize:12, fontWeight:700, color:"#4C1D95", fontFamily:"Inter,sans-serif", margin:"0 0 2px" }}>
+                            Formula: IL = B × (P/S)<sup>C</sup> × t<sup>D</sup> × l
+                          </p>
+                          <p style={{ fontSize:11, color:"#6D28D9", fontFamily:"Inter,sans-serif", margin:0, lineHeight:1.5 }}>
+                            B = Coeff A (manufacturer) · C = Coeff B (constant) · D = Coeff C (constant)<br/>
+                            t = lining thickness (in) · l = duct length (ft)
+                          </p>
+                        </div>
+                        <div style={{ minWidth:160 }}>
+                          <NumInput label="Lining Thickness" value={duct.liningThickness_in}
+                            onChange={v=>patchDuct(idx,{liningThickness_in:v})}
+                            onLiveChange={v=>patchDuct(idx,{liningThickness_in:v})}
+                            unit="in" step={0.5} min={0.5}/>
+                        </div>
+                      </div>
+
+                      {/* Coeff A override — live */}
+                      <div>
+                        <p style={{ fontSize:10.5, fontWeight:700, color:"#2563EB", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
+                          Override Coeff A (B) per band — leave 0 to use default
+                        </p>
+                        <BandGrid
+                          values={duct.coeffA}
+                          onChange={v=>patchDuctCoeffA(idx,v)}
+                          onLiveChange={v=>patchDuctCoeffA(idx,v)}
+                          highlightColor="#7C3AED"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ④ Elbow IL table — always visible when elbows > 0 */}
+                  {Number(duct.elbows) > 0 && (
+                    <div style={{ background:"#FFFBEB", borderRadius:8, border:"1px solid #FDE68A", padding:12 }}>
+                      <p style={{ fontSize:11.5, fontWeight:700, color:"#92400E", fontFamily:"Inter,sans-serif", margin:"0 0 8px" }}>
+                        Elbow IL Lookup — {lined?"Lined":"Unlined"} · per 90° elbow (dB) · {Number(duct.elbows)} elbow{Number(duct.elbows)!==1?"s":""}
+                        <span style={{ fontWeight:500, color:"#B45309" }}> · highlighted row = current duct width</span>
+                      </p>
+                      <div style={{ overflowX:"auto" }}>
+                        <table style={{ borderCollapse:"collapse", minWidth:520 }}>
+                          <thead>
+                            <tr>
+                              <th style={{ padding:"5px 10px", textAlign:"left", fontSize:10.5, fontWeight:700, color:"#78350F", background:"#FDE68A", border:"1px solid #FCD34D", whiteSpace:"nowrap" }}>Width range</th>
+                              {BANDS.map(b=><th key={b} style={{ padding:"5px 8px", textAlign:"center", fontSize:10.5, fontWeight:700, color:"#78350F", background:"#FDE68A", border:"1px solid #FCD34D", minWidth:44 }}>{b} Hz</th>)}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {elbowTbl.map((row,r)=>(
+                              <tr key={r} style={{ background:r===ri?"#FEF3C7":"#fff" }}>
+                                <td style={{ padding:"5px 10px", fontSize:11.5, fontWeight:r===ri?700:400, color:"#78350F", border:"1px solid #FDE68A", whiteSpace:"nowrap" }}>{ELBOW_WIDTH_RANGES[r]}</td>
+                                {row.map((v,c)=><td key={c} style={{ padding:"5px 8px", textAlign:"center", fontSize:12, fontWeight:r===ri?700:400, color:r===ri?"#92400E":"#374151", border:"1px solid #FDE68A" }}>{v}</td>)}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ⑤ Live IL result preview */}
+                  {hasGeom && (
+                    <div style={{ background:"#F0FDF4", borderRadius:10, border:"1px solid #86EFAC", padding:14 }}>
+                      <p style={{ fontSize:12, fontWeight:700, color:"#15803D", fontFamily:"Plus Jakarta Sans,sans-serif", margin:"0 0 10px", display:"flex", alignItems:"center", gap:6 }}>
+                        <span style={{ fontSize:14 }}>📉</span> Live Duct IL — {lined?"Lined":"Unlined"} · results update instantly
+                      </p>
+
+                      {ductBandObj && (
+                        <div style={{ marginBottom:10 }}>
+                          <p style={{ fontSize:10.5, fontWeight:700, color:"#166534", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
+                            {lined?"Lined Duct IL (dB)":"Unlined Duct IL (dB)"}
+                          </p>
+                          <BandGrid values={ductBandObj} onChange={()=>{}} readOnly highlightColor="#16A34A"/>
+                        </div>
+                      )}
+
+                      {elbowBandObj && (
+                        <div style={{ marginBottom:10 }}>
+                          <p style={{ fontSize:10.5, fontWeight:700, color:"#166534", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
+                            Elbow IL — {Number(duct.elbows)} × 90° elbow{Number(duct.elbows)!==1?"s":""} (dB)
+                          </p>
+                          <BandGrid values={elbowBandObj} onChange={()=>{}} readOnly highlightColor="#16A34A"/>
+                        </div>
+                      )}
+
+                      {idx>0 && duct.branchIncluded && branchDBv !== 0 && (
+                        <div style={{ marginBottom:10 }}>
+                          <p style={{ fontSize:10.5, fontWeight:700, color:"#166534", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
+                            Branch Power Division IL (dB)
+                          </p>
+                          <BandGrid values={Object.fromEntries(BAND_KEYS.map(k=>[k, branchDBv]))} onChange={()=>{}} readOnly highlightColor="#16A34A"/>
+                        </div>
+                      )}
+
+                      {totalBandObj && ((ductBandObj && elbowBandObj) || (idx>0 && duct.branchIncluded && branchDBv !== 0)) && (
+                        <div style={{ borderTop:"1.5px solid #86EFAC", paddingTop:10, marginTop:2 }}>
+                          <p style={{ fontSize:10.5, fontWeight:700, color:"#15803D", fontFamily:"Inter,sans-serif", margin:"0 0 5px" }}>
+                            Total Duct IL — Duct + Elbows{idx>0&&duct.branchIncluded?" + Branch":""} (dB)
+                          </p>
+                          <BandGrid values={totalBandObj} onChange={()=>{}} readOnly highlightColor="#047857"/>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Add duct button */}
+          <button type="button" onClick={addDuct}
+            style={{ display:"flex", alignItems:"center", gap:8, padding:"9px 16px", borderRadius:9, border:"1.5px dashed #8B5CF6", background:"#8B5CF608", color:"#7C3AED", fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif", alignSelf:"flex-start" }}>
+            <Plus size={15}/> Add Another Duct
+          </button>
+        </div>
+      </Section>}
+
+      {/* ── 3. End Reflection Factor — only for exhaust/intake paths ── */}
+      {DUCT_PATHS.includes(form.noisePath) && <Section icon={Waves} title="End Reflection Factor" color="#06B6D4" defaultOpen={false}>
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          <div style={{ background:"#ECFEFF", borderRadius:10, padding:"12px 14px", border:"1px solid #A5F3FC", fontSize:12.5, color:"#0E7490", fontFamily:"Inter,sans-serif" }}>
+            <strong>ERL</strong> = 10·log₁₀[ 1 + (a₁·c₀ / π·f·D)² ] × −1 &nbsp;&nbsp;
+            where D = √(4·Area/π) in ft, a₁ = 0.7, c₀ = 1125.33 ft/s
+          </div>
+          <div style={g2}>
+            <NumInput label="Duct Width"  value={form.erl.width_mm}  onChange={v=>setErl("width_mm",v)}  onLiveChange={v=>setErl("width_mm",v)}  unit="mm" step={10} />
+            <NumInput label="Duct Height" value={form.erl.height_mm} onChange={v=>setErl("height_mm",v)} onLiveChange={v=>setErl("height_mm",v)} unit="mm" step={10} />
+          </div>
+          {(() => {
+            const erlVals = calcERL(form.erl.width_mm, form.erl.height_mm);
+            if (!erlVals) return (
+              <div style={{ fontSize:12.5, color:"#64748B", fontFamily:"Inter,sans-serif", padding:"8px 0" }}>
+                Enter duct width and height to see End Reflection Loss per octave band.
+              </div>
+            );
+            const erlObj = Object.fromEntries(BAND_KEYS.map((k,i)=>[k, erlVals[i]]));
+            return (
+              <div style={{ background:"#ECFEFF", borderRadius:10, padding:"14px", border:"1px solid #A5F3FC" }}>
+                <BandGrid
+                  label="End Reflection Loss (dB)"
+                  values={erlObj}
+                  onChange={()=>{}}
+                  readOnly
+                  highlightColor="#0891B2"
+                />
+              </div>
+            );
+          })()}
+        </div>
+      </Section>}
+
+      {/* ── 4 & 5. Space Room OR Distance Effect — toggle ── */}
+      <div style={{ background:"#fff", borderRadius:12, border:"1px solid #E2E8F0", padding:"13px 16px" }}>
+        <p style={{ fontSize:11, fontWeight:700, color:"#475569", textTransform:"uppercase", letterSpacing:".05em", fontFamily:"Inter,sans-serif", margin:"0 0 10px" }}>
+          Room / Distance Method — choose one
+        </p>
+        <div style={{ display:"flex", gap:8 }}>
+          {[{value:"spaceRoom",label:"Space Room"},{value:"distanceEffect",label:"Distance Effect"}].map(opt=>(
+            <button key={opt.value} type="button" onClick={()=>setForm(f=>({...f,roomOrDistance:opt.value}))}
+              style={{
+                padding:"7px 18px", borderRadius:8,
+                border:`1.5px solid ${form.roomOrDistance===opt.value?"#3B82F6":"#E2E8F0"}`,
+                background:form.roomOrDistance===opt.value?"#EFF6FF":"#fff",
+                color:form.roomOrDistance===opt.value?"#2563EB":"#64748B",
+                fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"Inter,sans-serif", transition:"all .15s",
+              }}>{opt.label}</button>
+          ))}
+        </div>
+      </div>
+
+      {form.roomOrDistance === "spaceRoom" && <Section icon={Box} title="Space Room" color="#3B82F6" defaultOpen={false}>
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          <div style={g4}>
+            <NumInput label="Length"          value={form.room.length_m}   onChange={v=>setRm("length_m",v)}   onLiveChange={v=>setRm("length_m",v)}   unit="m" step={0.5} />
+            <NumInput label="Width"           value={form.room.width_m}    onChange={v=>setRm("width_m",v)}    onLiveChange={v=>setRm("width_m",v)}    unit="m" step={0.5} />
+            <NumInput label="Ceiling Height"  value={form.room.height_m}   onChange={v=>setRm("height_m",v)}   onLiveChange={v=>setRm("height_m",v)}   unit="m" step={0.5} />
+            <NumInput label="Distance to Receiver" value={form.room.distance_m} onChange={v=>setRm("distance_m",v)} onLiveChange={v=>setRm("distance_m",v)} unit="m" step={0.5} min={0.5} />
+          </div>
+          <div style={{ background:"#EFF6FF", borderRadius:10, padding:"10px 14px", border:"1px solid #BFDBFE", display:"flex", alignItems:"flex-start", gap:8, fontSize:12.5, color:"#1D4ED8", fontFamily:"Inter,sans-serif" }}>
+            <Info size={15} style={{ marginTop:1, flexShrink:0 }} />
+            <span>Schultz Room Equation: L<sub>p</sub> = L<sub>w</sub> − 10·log(r) − 5·log(V) − 3·log(f) + 12 &nbsp;·&nbsp; Volume = {round1((form.room.length_m||0)*(form.room.width_m||0)*(form.room.height_m||0))} m³</span>
+          </div>
+          {schultzBandObj ? (
+            <div style={{ background:"#EFF6FF", borderRadius:10, padding:"14px", border:"1px solid #BFDBFE" }}>
+              <BandGrid label="Live Schultz Offset per Octave Band (dB)" values={schultzBandObj} onChange={()=>{}} readOnly highlightColor="#3B82F6"/>
+            </div>
+          ) : (
+            <div style={{ fontSize:12.5, color:"#64748B", fontFamily:"Inter,sans-serif", padding:"8px 0" }}>
+              Enter room dimensions and distance to see live Schultz correction per octave band.
+            </div>
+          )}
+        </div>
+      </Section>}
+
+      {form.roomOrDistance === "distanceEffect" && <Section icon={Navigation} title="Distance Effect" color="#10B981" defaultOpen={false}>
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          <div style={{ background:"#ECFDF5", borderRadius:10, padding:"12px 14px", border:"1px solid #A7F3D0", fontSize:12.5, color:"#065F46", fontFamily:"Inter,sans-serif" }}>
+            <strong>IL</strong> = 10·log₁₀(Q / 4πr²) &nbsp;&nbsp;
+            where Q = directivity factor, r = distance from source to receiver (m)
+          </div>
+          <div style={g2}>
+            <NumInput label="Distance to Receiver" value={form.distanceEffect.distance_m}  onChange={v=>setDE("distance_m",v)}  onLiveChange={v=>setDE("distance_m",v)}  unit="m" step={0.5} min={0.1} />
+            <SelectInput label="Directivity Q" value={form.distanceEffect.directivity} onChange={v=>setDE("directivity",parseFloat(v))}
+              options={[
+                {value:1, label:"Q=1 (free field / open space 4π)"},
+                {value:2, label:"Q=2 (half space 2π — near wall/ground)"},
+                {value:4, label:"Q=4 (quarter space — corner)"},
+                {value:8, label:"Q=8 (eighth space — tri-corner)"},
+              ]} />
+          </div>
+          {(() => {
+            const deObj = calcDistanceEffect(form.distanceEffect.distance_m, form.distanceEffect.directivity);
+            if (!deObj) return null;
+            const singleVal = deObj[BAND_KEYS[0]];
+            return (
+              <div style={{ background:"#ECFDF5", borderRadius:10, padding:"14px", border:"1px solid #A7F3D0" }}>
+                <p style={{ fontSize:11.5, fontWeight:700, color:"#065F46", fontFamily:"Inter,sans-serif", margin:"0 0 8px" }}>
+                  Distance Correction = {singleVal} dB &nbsp;
+                  <span style={{ fontWeight:400, color:"#047857" }}>(same value for all octave bands — frequency-independent)</span>
+                </p>
+                <BandGrid label="Distance Effect IL (dB)" values={deObj} onChange={()=>{}} readOnly highlightColor="#059669"/>
+              </div>
+            );
+          })()}
+        </div>
+      </Section>}
+
+      {/* ── 6. Receiver ── */}
+      <Section icon={MapPin} title="Receiver Location" color="#EF4444">
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          <div>
+            <TextInput label="Receiver Description" value={form.receiver.description} onChange={v=>setRc("description",v)} placeholder="e.g. 3m from exhaust louver at nearest facade" />
+          </div>
+
+          {/* ── Rating Curve selector: NC / NR / dB(A) ── */}
+          <div style={{ display:"flex", alignItems:"flex-start", gap:12, flexWrap:"wrap" }}>
+            <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+              <label style={{ fontSize:11.5, fontWeight:600, color:"#475569", fontFamily:"Inter,sans-serif" }}>Rating Method</label>
+              <div style={{ display:"flex", gap:6 }}>
+                {[["NC","NC"],["NR","NR"],["dBA","dB(A) Limit"]].map(([val,label])=>(
+                  <button key={val} type="button" onClick={()=>setRc("ncNrChoice",val)}
+                    style={{
+                      padding:"8px 16px", borderRadius:8, fontSize:12.5, fontWeight:700,
+                      fontFamily:"Inter,sans-serif", cursor:"pointer",
+                      border:`1.5px solid ${form.receiver.ncNrChoice===val?"#EF4444":"#E2E8F0"}`,
+                      background:form.receiver.ncNrChoice===val?"#FEF2F2":"#fff",
+                      color:form.receiver.ncNrChoice===val?"#EF4444":"#64748B",
+                      transition:"all .15s", whiteSpace:"nowrap",
+                    }}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            {/* Value input — changes based on method */}
+            {form.receiver.ncNrChoice==="NC" && (
+              <div style={{ flex:1, minWidth:140 }}>
+                <NumInput label="Required NC" value={form.receiver.requiredNC}
+                  onChange={v=>{ setRc("requiredNC",v); setLiveNCValue(v); }}
+                  onLiveChange={v=>setLiveNCValue(v)}
+                  step={1} unit="NC" min={15} />
+              </div>
+            )}
+            {form.receiver.ncNrChoice==="NR" && (
+              <div style={{ flex:1, minWidth:140 }}>
+                <NumInput label="Required NR" value={form.receiver.requiredNR}
+                  onChange={v=>{ setRc("requiredNR",v); setLiveNRValue(v); }}
+                  onLiveChange={v=>setLiveNRValue(v)}
+                  step={1} unit="NR" min={0} />
+              </div>
+            )}
+            {form.receiver.ncNrChoice==="dBA" && (
+              <div style={{ flex:1, minWidth:140 }}>
+                <NumInput label="dB(A) Limit" value={form.receiver.required_dba} onChange={v=>setRc("required_dba",v)} onLiveChange={v=>setRc("required_dba",v)} step={1} unit="dB(A)" />
+              </div>
+            )}
+          </div>
+
+          {/* Band previews removed — values shown inline in summary table */}
+
+          {SummaryTables}
         </div>
       </Section>
 
@@ -3606,29 +3715,7 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
         </div>
       </Section>}
 
-      {/* ── Buttons ── */}
-      <div style={{ display:"flex", gap:12, justifyContent:"flex-end", paddingTop:4 }}>
-        <motion.button onClick={handleRun} disabled={running||saving} type="button"
-          whileHover={!running?{scale:1.02}:{}} whileTap={!running?{scale:0.98}:{}}
-          style={{ display:"flex", alignItems:"center", gap:8, padding:"11px 22px", borderRadius:10, border:"1.5px solid #0E9F8E", background:"#E3F8F5", color:"#0E9F8E", fontSize:14, fontWeight:700, fontFamily:"Plus Jakarta Sans,sans-serif", cursor:running?"not-allowed":"pointer" }}>
-          {running ? <Loader2 size={16} style={{animation:"spin .7s linear infinite"}}/> : <Calculator size={16}/>}
-          {running?"Calculating…":"Run Calculation"}
-        </motion.button>
-
-        <motion.button onClick={handleSave} disabled={saving||running} type="button"
-          whileHover={!saving?{scale:1.02,y:-1}:{}} whileTap={!saving?{scale:0.98}:{}}
-          style={{ display:"flex", alignItems:"center", gap:8, padding:"11px 28px", borderRadius:10, border:"none", background:saving?"#CBD5E1":"linear-gradient(135deg,#0E9F8E,#0B8276)", color:"#fff", fontSize:14, fontWeight:700, fontFamily:"Plus Jakarta Sans,sans-serif", boxShadow:saving?"none":"0 4px 14px rgba(14,159,142,.3)", cursor:saving?"not-allowed":"pointer" }}>
-          {saving&&<Loader2 size={16} style={{animation:"spin .7s linear infinite"}}/>}
-          {saving?"Saving…":existing?._id?"Update & Calculate":"Save & Calculate"}
-        </motion.button>
-
-        <motion.button onClick={()=>setShowDownloadModal(true)} type="button"
-          whileHover={{scale:1.02,y:-1}} whileTap={{scale:0.98}}
-          style={{ display:"flex", alignItems:"center", gap:8, padding:"11px 22px", borderRadius:10, border:"1.5px solid #6366F1", background:"linear-gradient(135deg,#6366F1,#4F46E5)", color:"#fff", fontSize:14, fontWeight:700, fontFamily:"Plus Jakarta Sans,sans-serif", boxShadow:"0 4px 14px rgba(99,102,241,.3)", cursor:"pointer" }}>
-          <Download size={16}/>
-          Download
-        </motion.button>
-      </div>
+      </>)}
 
       {/* ── Download Modal — receives ALL paths for combined multi-path report ── */}
       {showDownloadModal && (
