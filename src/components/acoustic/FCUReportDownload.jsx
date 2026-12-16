@@ -718,7 +718,7 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel) {
   const barW = Math.floor(chartW / nBars);
   const barGap = Math.floor(barW * 0.22);
   const bW = barW - barGap;
-  const allVals = [...swlArr, ...lpArr].filter(v => !isNaN(v) && v > 0);
+  const allVals = [...swlArr].filter(v => !isNaN(v) && v > 0);
   const maxV = Math.max(...allVals, 80);
   const yMax = Math.ceil(maxV / 10) * 10 + 10;
   const yMin = Math.max(0, Math.floor((Math.min(...allVals.filter(v => v > 0), yMax - 30)) / 10) * 10 - 10);
@@ -765,14 +765,11 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel) {
     ${gridLines}
     <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + chartH}" stroke="#555" stroke-width="1"/>
     <line x1="${padL}" y1="${padT + chartH}" x2="${W - padR}" y2="${padT + chartH}" stroke="#555" stroke-width="1"/>
-    ${swlBars}${lpPath}${lpDots}${yLabels}${xLabels}
+    ${swlBars}${yLabels}${xLabels}
     <text x="${padL - 30}" y="${(padT + chartH / 2).toFixed(1)}" transform="rotate(-90,${padL - 30},${(padT + chartH / 2).toFixed(1)})" text-anchor="middle" font-size="8" fill="#444">Sound Level (dB)</text>
     <text x="${(padL + chartW / 2).toFixed(1)}" y="${(H - 4).toFixed(1)}" text-anchor="middle" font-size="8" fill="#444">Octave Band Centre Frequency (Hz)</text>
     ${BAR_COLORS.map((col, i) => `<rect x="${(W - padR - 130 + i * 8)}" y="${padT + 2}" width="7" height="11" fill="${col}" opacity="0.9" rx="1"/>`).join("")}
     <text x="${W - padR - 130 + BAR_COLORS.length * 8 + 4}" y="${padT + 11}" font-size="7.5" fill="#333">SWL (non A-wtd)</text>
-    <line x1="${W - padR - 130}" y1="${padT + 22}" x2="${W - padR - 119}" y2="${padT + 22}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4,2"/>
-    <polygon points="${W - padR - 124.5},${padT + 17} ${W - padR - 120.5},${padT + 22} ${W - padR - 124.5},${padT + 27} ${W - padR - 128.5},${padT + 22}" fill="#c0392b"/>
-    <text x="${W - padR - 116}" y="${padT + 25}" font-size="7.5" fill="#c0392b">Lp — Total at Receiver</text>
   </svg>
 </div>`;
 }
@@ -1023,8 +1020,10 @@ th{background:#1e3a5f;color:#fff;font-weight:bold;text-align:center;font-size:8p
 @media print{.page{padding:4px 6px}td,th{font-size:7.5pt;padding:1px 2px}.report-banner{padding:6px 10px 5px}.report-banner-title{font-size:11pt}}
 `;
 
-const bandHeadRow = () => `<tr>
-  <th>Description</th><th>Width\n(mm)</th><th>Height\n(mm)</th><th>Length (M)\n/ No.</th><th>STC</th>
+const hasDimVal = x => x !== undefined && x !== null && x !== "" && Number(x) !== 0;
+const rowsHaveDims = rows => rows.some(r => hasDimVal(r.w) || hasDimVal(r.h) || hasDimVal(r.l));
+const bandHeadRow = (sd = true) => `<tr>
+  ${sd ? `<th>Description</th><th>Width\n(mm)</th><th>Height\n(mm)</th><th>Length (M)\n/ No.</th><th>STC</th>` : `<th colspan="5">Description</th>`}
   ${BANDS.map(b => `<th>${b} Hz</th>`).join("")}
 </tr>`;
 
@@ -1034,11 +1033,12 @@ const COLGROUP = `<colgroup>
   ${BANDS.map(() => `<col style="width:6.625%">`).join("")}
 </colgroup>`;
 
-function htmlDataRow(r) {
+function htmlDataRow(r, sd = true) {
   const cls = r.cls || "";
   const cells = r.vals.map(v => `<td class="c ${cls}">${r.bold ? `<b>${fmt(v, r.neg)}</b>` : fmt(v, r.neg)}</td>`).join("");
   const lab = r.bold ? `<b>${r.label}</b>` : r.label;
   const s = x => (x === undefined || x === null || x === "" ? "" : isNaN(Number(x)) ? x : r2(Number(x)));
+  if (!sd) return `<tr><td class="l ${cls}" colspan="5">${lab}</td>${cells}</tr>`;
   return `<tr><td class="l ${cls}">${lab}</td><td class="c ${cls}">${s(r.w)}</td><td class="c ${cls}">${s(r.h)}</td><td class="c ${cls}">${s(r.l)}</td><td class="c ${cls}"></td>${cells}</tr>`;
 }
 
@@ -1121,7 +1121,7 @@ ${pageBanner("FCU ACOUSTIC CALCULATION REPORT", "Duct-Borne Noise Assessment —
 ${infoBlock(form, proj)}
 <div class="chart-section">
   <div class="section-label">Sound Power Level — Input Data</div>
-  <table>${COLGROUP}<thead>${bandHeadRow()}</thead><tbody>${model.inputRows.map(htmlDataRow).join("")}</tbody></table>
+  <table>${COLGROUP}<thead>${bandHeadRow(rowsHaveDims(model.inputRows))}</thead><tbody>${model.inputRows.map(r => htmlDataRow(r, rowsHaveDims(model.inputRows))).join("")}</tbody></table>
 </div>
 ${swlChart}
 ${footer(proj)}
@@ -1137,9 +1137,9 @@ ${pageBanner("FCU ACOUSTIC CALCULATION REPORT", p.title, proj)}
   <table>${COLGROUP}
   <thead>
     <tr><th colspan="${TOTAL_COLS}" style="background:#1e3a5f;color:#fff;font-size:9pt;text-align:left;padding:4px 6px">Path ${i + 1} &nbsp;|&nbsp; ${p.title}</th></tr>
-    ${bandHeadRow()}
+    ${bandHeadRow(rowsHaveDims(p.rows))}
   </thead>
-  <tbody>${p.rows.map(htmlDataRow).join("")}</tbody></table>
+  <tbody>${p.rows.map(r => htmlDataRow(r, rowsHaveDims(p.rows))).join("")}</tbody></table>
 </div>
 ${buildFCUDiagram(form, p.key, p.title, tag + "p" + (i + 1))}
 ${footer(proj)}
@@ -1163,10 +1163,10 @@ ${pageBanner("FCU ACOUSTIC CRITERIA — SUMMARY & NC ANALYSIS", "All Paths Summa
   <table>${COLGROUP}
   <thead>
     <tr><th colspan="5">Combination of Path Results — Logarithmic Addition</th><th colspan="${N_BANDS}">Octave Band Frequency (Hz)</th></tr>
-    ${bandHeadRow()}
+    ${bandHeadRow(rowsHaveDims(combinationRows(form, calc, model)))}
   </thead>
   <tbody>
-    ${combinationRows(form, calc, model).map(htmlDataRow).join("")}
+    ${combinationRows(form, calc, model).map(r => htmlDataRow(r, rowsHaveDims(combinationRows(form, calc, model)))).join("")}
     <tr>
       <td class="l bold" colspan="5">Required Noise Level @ Receiver</td>
       ${Array(N_BANDS - 1).fill(`<td></td>`).join("")}<td class="c bold">${calc.crit.reqText}</td>
@@ -1232,13 +1232,15 @@ export async function downloadFCUWord(form, project) {
     width: { size: 0, type: WidthType.AUTO }, verticalAlign: "center",
   });
   const hCell = (t, span = 1) => cell(t, { bold: true, color: "FFFFFF", shade: SHADE.navy, span, size: 14 });
-  const headRow = () => new TableRow({ children: [hCell("Description"), hCell("Width (mm)"), hCell("Height (mm)"), hCell("Length (M) / No."), hCell("STC"), ...BANDS.map(b => hCell(b + " Hz"))] });
-  const dataRow = r => {
+  const hasDimVal = x => x !== undefined && x !== null && x !== "" && Number(x) !== 0;
+  const rowsHaveDims = rows => rows.some(r => hasDimVal(r.w) || hasDimVal(r.h) || hasDimVal(r.l));
+  const headRow = (sd = true) => new TableRow({ children: [...(sd ? [hCell("Description"), hCell("Width (mm)"), hCell("Height (mm)"), hCell("Length (M) / No."), hCell("STC")] : [hCell("Description", 5)]), ...BANDS.map(b => hCell(b + " Hz"))] });
+  const dataRow = (r, sd = true) => {
     const shade = SHADE[r.cls] || WHT;
     const s = x => (x === undefined || x === null ? "" : String(x));
     return new TableRow({ children: [
-      cell(r.label, { shade, bold: r.bold, align: AlignmentType.LEFT }),
-      cell(s(r.w), { shade }), cell(s(r.h), { shade }), cell(s(r.l), { shade }), cell("", { shade }),
+      cell(r.label, { shade, bold: r.bold, align: AlignmentType.LEFT, span: sd ? 1 : 5 }),
+      ...(sd ? [cell(s(r.w), { shade }), cell(s(r.h), { shade }), cell(s(r.l), { shade }), cell("", { shade })] : []),
       ...r.vals.map(v => cell(fmt(v, r.neg), { shade, bold: r.bold })),
     ] });
   };
@@ -1269,19 +1271,19 @@ export async function downloadFCUWord(form, project) {
       cell(r[2] + ":", { bold: true, shade: SHADE.lgy, align: AlignmentType.LEFT }), cell(r[3], { align: AlignmentType.LEFT }),
     ] }))), sp());
     children.push(para([run("Sound Power Level — Input Data", { bold: true, size: 16, color: "1E3A5F" })]));
-    children.push(tbl([headRow(), ...model.inputRows.map(dataRow)]), sp());
+    children.push(tbl([headRow(rowsHaveDims(model.inputRows)), ...model.inputRows.map(r => dataRow(r, rowsHaveDims(model.inputRows)))]), sp());
 
     model.paths.forEach((p, i) => {
       children.push(para([run(`Path ${i + 1} | ${p.title}`, { bold: true, size: 18, color: "1E3A5F" })]));
-      children.push(tbl([headRow(), ...p.rows.map(dataRow)]), sp());
+      children.push(tbl([headRow(rowsHaveDims(p.rows)), ...p.rows.map(r => dataRow(r, rowsHaveDims(p.rows)))]), sp());
     });
 
     if (calc.combined) {
       children.push(para([run("Summary — Combination of Path Results (Logarithmic Addition)", { bold: true, size: 16, color: "1E3A5F" })]));
       const resShade = model.ncPass ? SHADE.gn : SHADE.rd;
       children.push(tbl([
-        headRow(),
-        ...combinationRows(form, calc, model).map(dataRow),
+        headRow(rowsHaveDims(combinationRows(form, calc, model))),
+        ...combinationRows(form, calc, model).map(r => dataRow(r, rowsHaveDims(combinationRows(form, calc, model)))),
         new TableRow({ children: [cell("Required Noise Level @ Receiver", { bold: true, align: AlignmentType.LEFT, span: 5 }), ...Array(N_BANDS - 1).fill(null).map(() => cell("")), cell(calc.crit.reqText, { bold: true })] }),
         new TableRow({ children: [cell("Calculated Noise Level at Receiver — " + (calc.crit.mode === "dBA" ? "dB(A)" : calc.crit.mode + " Rating"), { bold: true, align: AlignmentType.LEFT, span: 5, shade: resShade }), ...Array(N_BANDS - 1).fill(null).map(() => cell("", { shade: resShade })), cell(`${calc.crit.ratingText} — ${model.ncPass ? "PASS" : "FAIL"}`, { bold: true, shade: resShade })] }),
       ]), sp());

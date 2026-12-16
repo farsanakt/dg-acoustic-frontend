@@ -1881,10 +1881,31 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   </table>
 </div>`;
 
-  const hdr=`
-<div class="info-block">
-  <div class="section-label">Equipment & Project Information</div>
-  <table style="border:none;border-collapse:collapse;width:100%">
+  const TDL='border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px';
+  const TDV='border:none;font-size:8.5pt;padding:1px 3px';
+  const eqLabel = isPump ? "PUMP" : "EQUIPMENT";
+  const eqRowsHtml = (generators.length>1)
+    ? generators.map((gn,gi)=>`
+  <tr><td style="border:none;font-weight:bold;font-size:8.5pt;padding:4px 3px 1px;color:#0E9F8E" colspan="4">${eqLabel} #${gi+1}</td></tr>
+  <tr>
+    <td style="${TDL};width:14%">EQUIPMENT ID:</td>
+    <td style="${TDV};width:36%">${gn.equipmentId||"—"}</td>
+    <td style="${TDL};width:14%">MODEL NUMBER:</td>
+    <td style="${TDV};width:36%">${gn.modelNumber||"—"}</td>
+  </tr>
+  <tr>
+    <td style="${TDL}">${ratedLabel}</td>
+    <td style="${TDV}">${isPump ? (gn.ratedKw||gn.ratedKva||"—") : `${gn.ratedKva||"—"} kVA`}</td>
+    <td style="${TDL}">BUILDING REF:</td>
+    <td style="${TDV}">${gn.buildingRef||"—"}</td>
+  </tr>`).join("")+`
+  <tr>
+    <td style="${TDL}">NOISE PATH:</td>
+    <td style="${TDV}">${PATH_LABEL[path]||path}</td>
+    <td style="${TDL}">PROJECT:</td>
+    <td style="${TDV}">${project?.name||project?.projectName||"—"}</td>
+  </tr>`
+    : `
   <tr>
     <td style="border:none;width:14%;font-weight:bold;font-size:8.5pt;padding:1px 3px">EQUIPMENT ID:</td>
     <td style="border:none;width:36%;font-size:8.5pt;padding:1px 3px">${g.equipmentId||"—"}</td>
@@ -1902,7 +1923,12 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
     <td style="border:none;font-size:8.5pt;padding:1px 3px">${g.buildingRef||"—"}</td>
     <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">PROJECT:</td>
     <td style="border:none;font-size:8.5pt;padding:1px 3px">${project?.name||project?.projectName||"—"}</td>
-  </tr>
+  </tr>`;
+
+  const hdr=`
+<div class="info-block">
+  <div class="section-label">Equipment & Project Information</div>
+  <table style="border:none;border-collapse:collapse;width:100%">${eqRowsHtml}
   <tr>
     <td style="border:none;font-weight:bold;font-size:8.5pt;padding:1px 3px">RECEIVER:</td>
     <td style="border:none;font-size:8.5pt;padding:1px 3px" colspan="3">${rec.description||"—"}</td>
@@ -2391,6 +2417,23 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
 
     if(pi>0) allChildren.push(new Paragraph({children:[new PageBreak()]}));
 
+    const _rl = (gn)=> equipType==="Pump" ? String(gn.ratedKw||gn.ratedKva||"—") : `${gn.ratedKva||"—"} kVA`;
+    if(generators.length>1){
+      generators.forEach((gn,gi)=>{
+        allChildren.push(
+          para([run(`${equipType==="Pump"?"PUMP":"EQUIPMENT"} #${gi+1}`,{bold:true,size:18})]),
+          para([run("EQUIPMENT ID: ",{bold:true,size:18}),run(gn.equipmentId||"—",{size:18})]),
+          para([run("MODEL NUMBER: ",{bold:true,size:18}),run(gn.modelNumber||"—",{size:18})]),
+          para([run(`${ratedLabel}: `,{bold:true,size:18}),run(_rl(gn),{size:18})]),
+          para([run("BUILDING REF: ",{bold:true,size:18}),run(gn.buildingRef||"—",{size:18})]),
+        );
+      });
+      allChildren.push(
+        para([run("NOISE PATH: ",{bold:true,size:18}),run(PATH_LABEL[path]||path,{size:18})]),
+        para([run("RECEIVER LOCATION: ",{bold:true,size:18}),run(rec.description||"—",{size:18})]),
+        sp(),
+      );
+    } else {
     allChildren.push(
       para([run("EQUIPMENT ID: ",{bold:true,size:18}),run(g.equipmentId||"—",{size:18})]),
       para([run("NOISE PATH: ",{bold:true,size:18}),run(PATH_LABEL[path]||path,{size:18})]),
@@ -2400,6 +2443,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
       para([run("RECEIVER LOCATION: ",{bold:true,size:18}),run(rec.description||"—",{size:18})]),
       sp(),
     );
+    }
 
     const tblRows=[];
     tblRows.push(mkRow([hCell(`Path ${pathNum} | ${PATH_LABEL[path]||path}`,GY,TOTAL_COLS)]));
