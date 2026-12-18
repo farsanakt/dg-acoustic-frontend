@@ -230,7 +230,7 @@ function EquipmentRow({ item, index, onChange, onRemove, canRemove }) {
 /* ─── Module data ────────────────────────────────────────── */
 const MODULES = [
   { value: "module_1", label: "Module 1", desc: "DG / Pump",         color: "#0E9F8E", bg: "#E3F8F5" },
-  { value: "module_2", label: "Module 2", desc: "FCU / Fan / FAHU",  color: "#6366F1", bg: "#EEF2FF" },
+  { value: "module_2", label: "Module 2", desc: "FCU / Fan / FAHU / AHUs",  color: "#6366F1", bg: "#EEF2FF" },
   { value: "module_3", label: "Module 3", desc: "Coming soon",       color: "#F59E0B", bg: "#FFFBEB", disabled: true },
   { value: "module_4", label: "Module 4", desc: "Coming soon",       color: "#94A3B8", bg: "#F8FAFC", disabled: true },
 ];
@@ -239,6 +239,7 @@ const MODULE2_SUBTYPES = [
   { value: "fcu",  label: "FCU (Fan Coil Unit)" },
   { value: "fan",  label: "Fan" },
   { value: "fahu", label: "FAHU (Fresh Air Handling Unit)" },
+  { value: "ahu",  label: "AHUs (AHU / MAHU / KMAHU / OAHU / Other)" },
 ];
 
 /* ─── Default form values ────────────────────────────────── */
@@ -316,7 +317,7 @@ export default function ProjectModal({ open, onClose, onSaved, project }) {
     if (!form.clientName.trim()) e.clientName = "Client name is required";
     if (!form.module)            e.module     = "Please select a module";
     if (form.module === "module_2" && !form.module2SubType)
-      e.module2SubType = "Please select FCU, Fan, or FAHU";
+      e.module2SubType = "Please select FCU, Fan, FAHU, or AHUs";
     setErrors(e);
     if (Object.keys(e).length) {
       if (e.name || e.clientName) setTab("project");

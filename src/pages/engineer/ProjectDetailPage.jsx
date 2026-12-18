@@ -20,6 +20,7 @@ import AcousticResults      from "@/components/acoustic/AcousticResults";
 import FCUInputForm         from "@/components/acoustic/FCUInputForm";
 import FanInputForm         from "@/components/acoustic/FanInputForm";
 import FAHUInputForm        from "../../components/acoustic/FAHUCalculationSheet";
+import AHUInputForm         from "@/components/acoustic/AHUInputForm";
 import { getProjectApi, updateProjectApi } from "@/api/projectApi";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { getCalculationsApi } from "@/api/calculationApi";
@@ -38,7 +39,7 @@ const STATUSES = [
 /* ── Module meta ── */
 const MODULE_META = {
   module_1: { label:"Module 1 — DG / Pump",        color:"#0E9F8E", bg:"#E3F8F5" },
-  module_2: { label:"Module 2 — FCU / Fan / FAHU", color:"#6366F1", bg:"#EEF2FF" },
+  module_2: { label:"Module 2 — FCU / Fan / FAHU / AHUs", color:"#6366F1", bg:"#EEF2FF" },
   module_3: { label:"Module 3",                    color:"#F59E0B", bg:"#FFFBEB" },
   module_4: { label:"Module 4",                    color:"#94A3B8", bg:"#F8FAFC" },
 };
@@ -214,13 +215,14 @@ function Module1CalcTab({ id, existingCalc, setExistingCalc, isMobile }) {
   );
 }
 
-/* ── Module 2 Calculation tab (FCU / Fan / FAHU) ── */
+/* ── Module 2 Calculation tab (FCU / Fan / FAHU / AHUs) ── */
 function Module2CalcTab({ project }) {
   const subType = project?.module2SubType || "";
 
   if (subType === "fcu")  return <FCUInputForm  project={project} />;
   if (subType === "fan")  return <FanInputForm  project={project} />;
   if (subType === "fahu") return <FAHUInputForm project={project} />;
+  if (subType === "ahu")  return <AHUInputForm  project={project} />;
 
   // fallback: no subtype set yet
   return (
@@ -241,14 +243,15 @@ function Module2CalcTab({ project }) {
       <h3 style={{ fontFamily:"Plus Jakarta Sans,sans-serif",
         fontWeight:800, fontSize:18, color:"#0F172A",
         margin:"0 0 10px" }}>
-        Module 2 — FCU / Fan / FAHU
+        Module 2 — FCU / Fan / FAHU / AHUs
       </h3>
       <p style={{ color:"#64748B", fontSize:14, maxWidth:360,
         fontFamily:"Inter,sans-serif", lineHeight:1.6, margin:"0 0 20px" }}>
         No equipment sub-type selected for this project.
         Edit the project and choose <strong style={{ color:"#6366F1" }}>FCU</strong>,{" "}
-        <strong style={{ color:"#6366F1" }}>Fan</strong>, or{" "}
-        <strong style={{ color:"#6366F1" }}>FAHU</strong> under the Module tab.
+        <strong style={{ color:"#6366F1" }}>Fan</strong>,{" "}
+        <strong style={{ color:"#6366F1" }}>FAHU</strong>, or{" "}
+        <strong style={{ color:"#6366F1" }}>AHUs</strong> under the Module tab.
       </p>
       <div style={{ display:"inline-flex", alignItems:"center", gap:8,
         padding:"9px 18px", borderRadius:9999,
@@ -365,6 +368,7 @@ export default function ProjectDetailPage() {
         return st === "fcu"  ? "FCU Calculation"
              : st === "fan"  ? "Fan Calculation"
              : st === "fahu" ? "FAHU Calculation"
+             : st === "ahu"  ? "AHU Calculation"
              : "Module 2 Calculation";
       }
       default: return `Module ${project.module?.split("_")[1] || ""} Calculation`;
@@ -629,7 +633,7 @@ export default function ProjectDetailPage() {
                       }}>
                         {moduleMeta.label}
                         {project.module === "module_2" && project.module2SubType &&
-                          ` · ${project.module2SubType === "fcu" ? "FCU" : project.module2SubType === "fan" ? "Fan" : "FAHU"}`}
+                          ` · ${project.module2SubType === "fcu" ? "FCU" : project.module2SubType === "fan" ? "Fan" : project.module2SubType === "ahu" ? "AHUs" : "FAHU"}`}
                       </span>
                     </div>
                     <p style={{ fontSize:12.5, color:"#94A3B8",
