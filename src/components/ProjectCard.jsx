@@ -24,7 +24,7 @@ const PROJECT_TYPE_LABEL = {
 /* ── Module meta ── */
 const MODULE_META = {
   module_1: { label: "DG / Pump",        color: "#0E9F8E", bg: "#E3F8F5", accent: "linear-gradient(90deg,#0E9F8E,#1B6CA8)" },
-  module_2: { label: "FCU / Fan / FAHU / AHUs", color: "#6366F1", bg: "#EEF2FF", accent: "linear-gradient(90deg,#6366F1,#8B5CF6)" },
+  module_2: { label: "FCU / Fan / FAHU / AHUs / Ecology", color: "#6366F1", bg: "#EEF2FF", accent: "linear-gradient(90deg,#6366F1,#8B5CF6)" },
   module_3: { label: "Module 3",         color: "#F59E0B", bg: "#FFFBEB", accent: "linear-gradient(90deg,#F59E0B,#EF4444)" },
   module_4: { label: "Module 4",         color: "#94A3B8", bg: "#F8FAFC", accent: "linear-gradient(90deg,#94A3B8,#64748B)" },
 };
@@ -60,6 +60,7 @@ export default function ProjectCard({ project, index, onDelete, onEdit }) {
      : project.module2SubType === "fan"  ? "Fan"
      : project.module2SubType === "fahu" ? "FAHU"
      : project.module2SubType === "ahu"  ? "AHUs"
+     : project.module2SubType === "ecology" ? "Ecology Unit"
      : mod.label)
     : mod.label;
 

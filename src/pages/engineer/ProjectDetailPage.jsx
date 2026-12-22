@@ -21,6 +21,7 @@ import FCUInputForm         from "@/components/acoustic/FCUInputForm";
 import FanInputForm         from "@/components/acoustic/FanInputForm";
 import FAHUInputForm        from "../../components/acoustic/FAHUCalculationSheet";
 import AHUInputForm         from "@/components/acoustic/AHUInputForm";
+import EcologyInputForm     from "@/components/acoustic/EcologyInputForm";
 import { getProjectApi, updateProjectApi } from "@/api/projectApi";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { getCalculationsApi } from "@/api/calculationApi";
@@ -39,7 +40,7 @@ const STATUSES = [
 /* ── Module meta ── */
 const MODULE_META = {
   module_1: { label:"Module 1 — DG / Pump",        color:"#0E9F8E", bg:"#E3F8F5" },
-  module_2: { label:"Module 2 — FCU / Fan / FAHU / AHUs", color:"#6366F1", bg:"#EEF2FF" },
+  module_2: { label:"Module 2 — FCU / Fan / FAHU / AHUs / Ecology", color:"#6366F1", bg:"#EEF2FF" },
   module_3: { label:"Module 3",                    color:"#F59E0B", bg:"#FFFBEB" },
   module_4: { label:"Module 4",                    color:"#94A3B8", bg:"#F8FAFC" },
 };
@@ -215,7 +216,7 @@ function Module1CalcTab({ id, existingCalc, setExistingCalc, isMobile }) {
   );
 }
 
-/* ── Module 2 Calculation tab (FCU / Fan / FAHU / AHUs) ── */
+/* ── Module 2 Calculation tab (FCU / Fan / FAHU / AHUs / Ecology) ── */
 function Module2CalcTab({ project }) {
   const subType = project?.module2SubType || "";
 
@@ -223,6 +224,7 @@ function Module2CalcTab({ project }) {
   if (subType === "fan")  return <FanInputForm  project={project} />;
   if (subType === "fahu") return <FAHUInputForm project={project} />;
   if (subType === "ahu")  return <AHUInputForm  project={project} />;
+  if (subType === "ecology") return <EcologyInputForm project={project} />;
 
   // fallback: no subtype set yet
   return (
@@ -243,15 +245,16 @@ function Module2CalcTab({ project }) {
       <h3 style={{ fontFamily:"Plus Jakarta Sans,sans-serif",
         fontWeight:800, fontSize:18, color:"#0F172A",
         margin:"0 0 10px" }}>
-        Module 2 — FCU / Fan / FAHU / AHUs
+        Module 2 — FCU / Fan / FAHU / AHUs / Ecology
       </h3>
       <p style={{ color:"#64748B", fontSize:14, maxWidth:360,
         fontFamily:"Inter,sans-serif", lineHeight:1.6, margin:"0 0 20px" }}>
         No equipment sub-type selected for this project.
         Edit the project and choose <strong style={{ color:"#6366F1" }}>FCU</strong>,{" "}
         <strong style={{ color:"#6366F1" }}>Fan</strong>,{" "}
-        <strong style={{ color:"#6366F1" }}>FAHU</strong>, or{" "}
-        <strong style={{ color:"#6366F1" }}>AHUs</strong> under the Module tab.
+        <strong style={{ color:"#6366F1" }}>FAHU</strong>,{" "}
+        <strong style={{ color:"#6366F1" }}>AHUs</strong>, or{" "}
+        <strong style={{ color:"#6366F1" }}>Ecology Unit</strong> under the Module tab.
       </p>
       <div style={{ display:"inline-flex", alignItems:"center", gap:8,
         padding:"9px 18px", borderRadius:9999,
@@ -369,6 +372,7 @@ export default function ProjectDetailPage() {
              : st === "fan"  ? "Fan Calculation"
              : st === "fahu" ? "FAHU Calculation"
              : st === "ahu"  ? "AHU Calculation"
+             : st === "ecology" ? "Ecology Unit Calculation"
              : "Module 2 Calculation";
       }
       default: return `Module ${project.module?.split("_")[1] || ""} Calculation`;
@@ -633,7 +637,7 @@ export default function ProjectDetailPage() {
                       }}>
                         {moduleMeta.label}
                         {project.module === "module_2" && project.module2SubType &&
-                          ` · ${project.module2SubType === "fcu" ? "FCU" : project.module2SubType === "fan" ? "Fan" : project.module2SubType === "ahu" ? "AHUs" : "FAHU"}`}
+                          ` · ${project.module2SubType === "fcu" ? "FCU" : project.module2SubType === "fan" ? "Fan" : project.module2SubType === "ahu" ? "AHUs" : project.module2SubType === "ecology" ? "Ecology Unit" : "FAHU"}`}
                       </span>
                     </div>
                     <p style={{ fontSize:12.5, color:"#94A3B8",
