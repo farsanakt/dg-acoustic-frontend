@@ -699,7 +699,7 @@ const DEFAULT = {
   },
   // Multi-equipment array (new — drives all calculations)
   generators: [ defaultEquipment() ],
-  room:       { length_m:0, width_m:0, height_m:0, distance_m:3 },
+  room:       { length_m:0, width_m:0, height_m:0, distance_m:3, slab_mm:300 },
   ducts:      [defaultDuct(0)],
   erl:        { width_mm:0, height_mm:0 },
   attenuator:     { model:"", width_mm:0, height_mm:0, length_mm:0, pressureDrop_pa:0, il:{ ...EMPTY_BAND } },
@@ -2143,7 +2143,7 @@ async function downloadWord(form, liveLp, project) {
 // ── Path keys in display order ──────────────────────────────────────────
 const PATH_KEYS = ["exhaust","intake","through_wall","through_door","through_ceiling_above","through_ceiling_below"];
 
-export default function AcousticInputForm({ projectId, existing, onSaved, onResults, project }) {
+export default function AcousticInputForm({ projectId, existing, onSaved, onResults, project, saveRef }) {
 
   // ── Equipment Type — global (not per-path) ────────────────────────────
   const [equipmentType, setEquipmentType] = useState(existing?.equipmentType ?? "DG");
@@ -2341,6 +2341,8 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
       toast.error(err.response?.data?.message || "Save failed");
     } finally { setSaving(false); }
   };
+  // lets the Equipment manager trigger "Save & Calculate" from its top-bar Save Equipment button
+  if (saveRef) saveRef.current = handleSave;
 
   const g2 = { display:"grid", gridTemplateColumns:"1fr 1fr",         gap:12 };
   const g3 = { display:"grid", gridTemplateColumns:"1fr 1fr 1fr",     gap:12 };
@@ -3437,6 +3439,7 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
             <NumInput label="Width"           value={form.room.width_m}    onChange={v=>setRm("width_m",v)}    onLiveChange={v=>setRm("width_m",v)}    unit="m" step={0.5} />
             <NumInput label="Ceiling Height"  value={form.room.height_m}   onChange={v=>setRm("height_m",v)}   onLiveChange={v=>setRm("height_m",v)}   unit="m" step={0.5} />
             <NumInput label="Distance to Receiver" value={form.room.distance_m} onChange={v=>setRm("distance_m",v)} onLiveChange={v=>setRm("distance_m",v)} unit="m" step={0.5} min={0.5} />
+            <NumInput label="Slab Thickness" value={form.room.slab_mm}   onChange={v=>setRm("slab_mm",v)}   onLiveChange={v=>setRm("slab_mm",v)}   unit="mm" step={10} min={0} />
           </div>
           <div style={{ background:"#EFF6FF", borderRadius:10, padding:"10px 14px", border:"1px solid #BFDBFE", display:"flex", alignItems:"flex-start", gap:8, fontSize:12.5, color:"#1D4ED8", fontFamily:"Inter,sans-serif" }}>
             <Info size={15} style={{ marginTop:1, flexShrink:0 }} />
@@ -3462,6 +3465,7 @@ export default function AcousticInputForm({ projectId, existing, onSaved, onResu
           </div>
           <div style={g2}>
             <NumInput label="Distance to Receiver" value={form.distanceEffect.distance_m}  onChange={v=>setDE("distance_m",v)}  onLiveChange={v=>setDE("distance_m",v)}  unit="m" step={0.5} min={0.1} />
+            <NumInput label="Slab Thickness" value={form.room.slab_mm}   onChange={v=>setRm("slab_mm",v)}   onLiveChange={v=>setRm("slab_mm",v)}   unit="mm" step={10} min={0} />
             <SelectInput label="Directivity Q" value={form.distanceEffect.directivity} onChange={v=>setDE("directivity",parseFloat(v))}
               options={[
                 {value:1, label:"Q=1 (free field / open space 4π)"},

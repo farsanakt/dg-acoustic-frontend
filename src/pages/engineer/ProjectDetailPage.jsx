@@ -22,6 +22,7 @@ import FanInputForm         from "@/components/acoustic/FanInputForm";
 import FAHUInputForm        from "../../components/acoustic/FAHUCalculationSheet";
 import AHUInputForm         from "@/components/acoustic/AHUInputForm";
 import EcologyInputForm     from "@/components/acoustic/EcologyInputForm";
+import ProjectEquipmentManager from "../../components/ProjectEquipmentManager";
 import { getProjectApi, updateProjectApi } from "@/api/projectApi";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { getCalculationsApi } from "@/api/calculationApi";
@@ -315,7 +316,7 @@ export default function ProjectDetailPage() {
   const [project,         setProject]         = useState(null);
   const [loading,         setLoading]         = useState(true);
   const [error,           setError]           = useState(false);
-  const [tab,             setTab]             = useState("info");
+  const [tab,             setTab]             = useState("calc"); // opens on the equipment list
   const [statusUpdating,  setStatusUpdating]  = useState(false);
   const [versionModal,    setVersionModal]    = useState(false);
   const [editModal,       setEditModal]       = useState(false);
@@ -384,14 +385,11 @@ export default function ProjectDetailPage() {
     if (!project) return null;
     switch(project.module) {
       case "module_1":
-        return <Module1CalcTab
-          id={id}
-          existingCalc={existingCalc}
-          setExistingCalc={setExistingCalc}
-          isMobile={isMobile}
-        />;
+        return <ProjectEquipmentManager key={project._id} project={project} />;
       case "module_2":
-        return <Module2CalcTab project={project} />;
+        return project.module2SubType
+          ? <ProjectEquipmentManager key={project._id + project.module2SubType} project={project} />
+          : <Module2CalcTab project={project} />;
       case "module_3":
         return <ModuleComingSoon moduleNum={3} />;
       case "module_4":

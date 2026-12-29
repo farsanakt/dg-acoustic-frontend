@@ -711,11 +711,13 @@ function defaultAllForms(){
 /* ══════════════════════════════════════════════════════════════
    MAIN COMPONENT
    ══════════════════════════════════════════════════════════════ */
-export default function FAHUInputForm({project}){
-  const[forms,setForms]=useState(()=>defaultAllForms());
-  const[activeKey,setActiveKey]=useState("intake");
+export default function FAHUInputForm({project,savedState,onStateChange}){
+  const[forms,setForms]=useState(()=>{const d=defaultAllForms();if(savedState&&savedState.forms){Object.keys(d).forEach(k=>{if(savedState.forms[k])d[k]={...d[k],...savedState.forms[k]};});}return d;});
+  const[activeKey,setActiveKey]=useState(()=>(savedState&&savedState.activeKey)||"intake");
   const[tab,setTab]=useState("input"); // "input" | "results"
-  const[equip,setEquip]=useState({equipmentId:"",modelNumber:"",buildingRef:""});
+  const[equip,setEquip]=useState(()=>({equipmentId:"",modelNumber:"",buildingRef:"",...((savedState&&savedState.equip)||{})}));
+  // persist hook — lets the Equipment manager save / reload this sheet
+  useEffect(()=>{ if(onStateChange) onStateChange({forms,activeKey,equip}); },[forms,activeKey,equip]); // eslint-disable-line
 
   const pathDef=ALL_PATHS.find(p=>p.key===activeKey);
   const form=forms[activeKey];

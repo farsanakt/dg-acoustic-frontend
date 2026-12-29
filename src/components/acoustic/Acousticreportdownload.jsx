@@ -63,73 +63,150 @@ const DUCT_PATHS = ["exhaust","intake"];
    CALCULATION FUNCTIONS  (equations UNCHANGED)
 ═══════════════════════════════════════════════════════ */
 function r1(n){ return Math.round(n*10)/10; }
-function mmToFt(mm){ return mm/304.8; }
+/* ── Functions below are copied verbatim from AcousticInputForm.jsx so the report uses the SAME equations / signs as the sheet ── */
 
-function calcUnlinedIL(width_mm,height_mm,length_m){
-  const W=Number(width_mm),H=Number(height_mm),L=Number(length_m);
-  if(!W||!H||!L) return null;
-  const wft=mmToFt(W),hft=mmToFt(H),lft=L*3.28084;
-  const P=2*(wft+hft),S=wft*hft;
-  return BANDS.map(f=>{ if(P/S>=2) return r1(Math.min(1.5*(P/S)**0.25*lft,10)); return r1((0.1*P)/S*lft); });
-}
-const LIN={
-  A:[0.04,0.08,0.14,0.22,0.32,0.40,0.53,0.53],
-  B:[1.959,1.41,0.824,0.5,0.695,0.802,0.451,0.219],
-  C:[0.917,0.941,1.079,1.087,0,0,0,0],
+// ── Lined duct default coefficients (from doc image) ──────────
+// B = Coeff A (manufacturer), C = Coeff B (constant), D = Coeff C (constant)
+const LINED_DEFAULT = {
+  A: [0.04, 0.08, 0.14, 0.22, 0.32, 0.40, 0.53, 0.53],   // Coeff A (B in formula)
+  B: [1.959, 1.41, 0.824, 0.5, 0.695, 0.802, 0.451, 0.219], // Coeff B (C in formula)
+  C: [0.917, 0.941, 1.079, 1.087, 0, 0, 0, 0],              // Coeff C (D in formula)
 };
-function calcLinedIL(width_mm,height_mm,length_m,thickness_in,coeffAOverride){
-  const W=Number(width_mm),H=Number(height_mm),L=Number(length_m),t=Number(thickness_in)||1;
-  if(!W||!H||!L) return null;
-  const wft=mmToFt(W),hft=mmToFt(H),lft=L*3.28084;
-  const P=2*(wft+hft),S=wft*hft;
-  return BANDS.map((_,i)=>{
-    const A=(coeffAOverride&&Number(coeffAOverride[BAND_KEYS[i]]))||LIN.A[i];
-    return r1(A*(P/S)**LIN.B[i]*t**LIN.C[i]*lft);
+
+// ── Elbow IL lookup tables ─────────────────────────────────────
+// Rows: width ≤200, 201-400, 401-800, ≥801 mm; Cols: 63 125 250 500 1k 2k 4k 8k Hz
+const ELBOW_WIDTH_RANGES = ["≤200 mm", "201–400 mm", "401–800 mm", "≥801 mm"];
+const ELBOW_WIDTH_BREAKS = [200, 400, 800]; // upper bounds for each row except last
+const ELBOW_UNLINED_TBL = [
+  [0,0,0,1,5,8,4,3],[0,1,5,5,8,4,3,3],[0,5,5,8,4,3,3,3],[1,5,8,4,3,3,3,3],
+];
+const ELBOW_LINED_TBL = [
+  [0,0,0,1,6,11,10,10],[0,1,6,6,11,10,10,10],[0,6,6,11,10,10,10,10],[1,6,11,10,10,10,10,10],
+];
+
+// ── Live duct IL calculation ───────────────────────────────────
+function mmToFt(mm) { return mm / 304.8; }
+function mToFt(m)   { return m  / 0.3048; }
+
+function calcUnlinedIL(width_mm, height_mm, length_m) {
+  const W = mmToFt(width_mm||0);
+  const H = mmToFt(height_mm||0);
+  const L = mToFt(length_m||0);
+  if (W <= 0 || H <= 0 || L <= 0) return null;
+  const P = 2 * (W + H);
+  const S = W * H;
+  const PS = P / S;
+  return BANDS.map(f => {
+    let il;
+    if (PS >= 3) {
+      il = -1 * 17.0 * Math.pow(PS, -0.25) * Math.pow(f, -0.85) * L;
+    } else {
+      il = -1 * 1.64 * Math.pow(PS, 0.73) * Math.pow(f, -0.58) * L;
+    }
+    return Math.round(il * 100) / 100;
   });
 }
-const ELBOW_UNL=[[0,0,0,1,5,8,4,3],[0,1,5,5,8,4,3,3],[0,5,5,8,4,3,3,3],[1,5,8,4,3,3,3,3]];
-const ELBOW_LN =[[0,0,0,1,6,11,10,10],[0,1,6,6,11,10,10,10],[0,6,6,11,10,10,10,10],[1,6,11,10,10,10,10,10]];
-function elbowIdx(w){ const W=Number(w); return W<=200?0:W<=400?1:W<=800?2:3; }
-function calcElbowIL(width_mm,elbows,lined){
-  const n=Number(elbows); if(!n||n<=0) return null;
-  return (lined?ELBOW_LN:ELBOW_UNL)[elbowIdx(width_mm)].map(v=>v*n);
-}
-function calcBranchIL(bW,bH,upW,upH){
-  const Ab=mmToFt(bW)*mmToFt(bH),Au=mmToFt(upW)*mmToFt(upH);
-  if(!(Ab>0)||!(Au>0)) return 0;
-  return Math.round(10*Math.log10(Ab/(Au+Ab))*100)/100;
-}
-function calcERL(width_mm,height_mm){
-  const W=Number(width_mm),H=Number(height_mm);
-  if(!W||!H) return null;
-  const area_ft2=(W/1000)*(H/1000)*10.7639;
-  const D_ft=Math.sqrt(4*area_ft2/Math.PI);
-  const a1=0.7,c0=1125.33;
-  return BANDS.map(f=>{ const r=(a1*c0)/(Math.PI*f*D_ft); return r1(10*Math.log10(1+r*r)*-1); });
-}
-function calcDistanceEffect(distance_m,directivity){
-  const r=Number(distance_m)||1,Q=Number(directivity)||1;
-  if(r<=0) return null;
-  const val=Math.round(10*Math.log10(Q/(4*Math.PI*r*r))*100)/100;
-  return Object.fromEntries(BAND_KEYS.map(k=>[k,val]));
-}
-function liveSchultzOffsets(length_m,width_m,height_m,distance_m){
-  const V=Number(length_m)*Number(width_m)*Number(height_m);
-  const r=Number(distance_m)||3;
-  if(V<=0) return null;
-  return BANDS.map(f=>-10*Math.log10(r)-5*Math.log10(V)-3*Math.log10(f)+12);
-}
-function calcRockwoolRVC(L,W,H,alphaObj){
-  const V=Number(L)*Number(W)*Number(H);
-  if(!V||V<=0) return null;
-  const S=2*(Number(L)*Number(W)+Number(L)*Number(H)+Number(W)*Number(H));
-  return BAND_KEYS.map(k=>{
-    const alpha=Number(alphaObj?.[k])||0;
-    const A=S*alpha; if(!A||A<=0) return 0;
-    const T=0.161*V/A;
-    return r1(10*Math.log10(V)-10*Math.log10(T)-14);
+
+function calcLinedIL(width_mm, height_mm, length_m, thickness_in, coeffAOverride) {
+  const W = mmToFt(width_mm||0);
+  const H = mmToFt(height_mm||0);
+  const L = mToFt(length_m||0);
+  const t = Number(thickness_in) || 1;
+  if (W <= 0 || H <= 0 || L <= 0) return null;
+  const P = 2 * (W + H);
+  const S = W * H;
+  const PS = P / S;
+  return BANDS.map((_, i) => {
+    const B = (coeffAOverride?.[BAND_KEYS[i]] && coeffAOverride[BAND_KEYS[i]] !== 0)
+      ? coeffAOverride[BAND_KEYS[i]]
+      : LINED_DEFAULT.A[i];
+    const C = LINED_DEFAULT.B[i];
+    const D = LINED_DEFAULT.C[i];
+    const il = -1 * B * Math.pow(PS, C) * Math.pow(t, D) * L;
+    return Math.round(il * 100) / 100;
   });
 }
+
+function getElbowRowIdx(width_mm) {
+  const w = Number(width_mm)||0;
+  if (w <= 200) return 0;
+  if (w <= 400) return 1;
+  if (w <= 800) return 2;
+  return 3;
+}
+
+function calcElbowIL(width_mm, elbows, lined) {
+  const n = Number(elbows)||0;
+  if (n <= 0) return null;
+  const ri = getElbowRowIdx(width_mm);
+  const tbl = lined ? ELBOW_LINED_TBL : ELBOW_UNLINED_TBL;
+  return tbl[ri].map(v => v * n);
+}
+
+function calcBranchIL(bW, bH, upW, upH) {
+  const Ab = mmToFt(bW) * mmToFt(bH), Au = mmToFt(upW) * mmToFt(upH);
+  if (Ab <= 0 || Au <= 0) return 0;
+  return Math.round(10 * Math.log10(Ab / (Au + Ab)) * 100) / 100;
+}
+
+
+// ── End Reflection Loss ───────────────────────────────────────
+// ERL = 10·log₁₀[ 1 + (a1·co / π·f·D)^a2 ] × −1
+// a1=0.7, a2=2, co=1125.33 ft/s, D=√(4·Area/π) in ft
+const ERL_A1 = 0.7;
+const ERL_A2 = 2;
+const ERL_CO = 1125.33; // ft/s
+
+function calcERL(width_mm, height_mm) {
+  const W = mmToFt(width_mm||0);
+  const H = mmToFt(height_mm||0);
+  if (W <= 0 || H <= 0) return null;
+  const area = W * H;
+  const D = Math.sqrt(4 * area / Math.PI); // D = √(4·Area/π) in ft
+  return BANDS.map(f => {
+    const inner = (ERL_A1 * ERL_CO) / (Math.PI * f * D);
+    const erl = 10 * Math.log10(1 + Math.pow(inner, ERL_A2)) * -1; // multiply by -1
+    return Math.round(erl * 100) / 100;
+  });
+}
+
+// ── Distance Effect ───────────────────────────────────────────
+// IL = 10 · log(Q / 4πr²)
+function calcDistanceEffect(distance_m, directivity) {
+  const r = Number(distance_m) || 1;
+  const Q = Number(directivity) || 1;
+  if (r <= 0) return null;
+  const il = 10 * Math.log10(Q / (4 * Math.PI * r * r));
+  const val = Math.round(il * 100) / 100;
+  return Object.fromEntries(BAND_KEYS.map(k => [k, val]));
+}
+
+function calcRockwoolRVC(L, W, H, alphaObj) {
+  const l = Number(L) || 0;
+  const w = Number(W) || 0;
+  const h = Number(H) || 0;
+  if (l <= 0 || w <= 0 || h <= 0) return null;
+  const S = 2*(l*h) + 2*(w*h) + (l*w);
+  const V = l * w * h;
+  return BAND_KEYS.map(k => {
+    const alpha = Number(alphaObj?.[k]) || 0;
+    if (alpha <= 0) return 0;
+    const A  = alpha * S;
+    const RT = 0.161 * V / A;
+    const rvc = (10*Math.log10(V) - 10*Math.log10(RT) - 14) * -1;
+    return Math.round(rvc * 10) / 10;
+  });
+}
+
+function liveSchultzOffsets(length_m, width_m, height_m, distance_m) {
+  const V = Number(length_m) * Number(width_m) * Number(height_m);
+  const r = Number(distance_m) || 3;
+  if (V <= 0) return null;
+  return BANDS.map(f =>
+    -10 * Math.log10(r) - 5 * Math.log10(V) - 3 * Math.log10(f) + 12
+  );
+}
+
 // NC TABLE — full per-integer values (NC 15–80) from the PDF reference document
 // vals[8] = per-band SPL [63,125,250,500,1000,2000,4000,8000 Hz] for NC curve
 const NC_TABLE=[
@@ -200,16 +277,81 @@ const NC_TABLE=[
   {nc:79, vals:[88.0,86.0,82.0,82.0,80.0,78.0,77.0,76.0]},
   {nc:80, vals:[89.0,87.0,83.0,83.0,81.0,79.0,78.0,77.0]},
 ];
-const STC_ROWS=[
-  {nc:20,dba:[-45,-35,-29,-25,-22,-20,-19,-18]},{nc:25,dba:[-40,-30,-24,-20,-18,-16,-15,-14]},
-  {nc:30,dba:[-35,-26,-20,-16,-14,-12,-11,-10]},{nc:35,dba:[-31,-22,-17,-13,-11,-9,-8,-7]},
-  {nc:40,dba:[-27,-18,-13,-10,-8,-6,-5,-4]},{nc:45,dba:[-23,-14,-9,-6,-5,-3,-3,-2]},
-  {nc:50,dba:[-19,-10,-5,-3,-2,-1,0,0]},{nc:55,dba:[-15,-6,-2,0,2,4,4,5]},
-  {nc:60,dba:[-11,-3,1,3,5,6,7,7]},{nc:65,dba:[-7,0,4,7,8,10,10,11]},
+const NC_ROWS = [
+  { nc:15, left:[47.0,36.0,29.0,22.0,17.0,14.0,12.0,11.0],   dba:[20.8,19.9,20.4,18.8,17.0,15.2,13.0,12.1],   dbaTotal:27.18 },
+  { nc:16, left:[47.8,36.8,29.8,22.8,18.0,15.0,13.0,12.0],   dba:[21.6,20.7,21.2,19.6,18.0,16.2,14.0,13.1],   dbaTotal:28.03 },
+  { nc:17, left:[49.08,38.08,31.08,24.08,19.6,16.6,14.6,13.6],dba:[22.88,21.98,22.48,20.88,19.6,17.8,15.6,14.7],dbaTotal:29.39 },
+  { nc:18, left:[50.23,39.23,32.23,25.23,21.04,18.04,16.04,15.04],dba:[24.03,23.13,23.63,22.03,21.04,19.24,17.04,16.14],dbaTotal:30.61 },
+  { nc:19, left:[50.85,39.85,32.85,25.85,21.81,18.81,16.81,15.81],dba:[24.65,23.75,24.25,22.65,21.81,20.01,17.81,16.91],dbaTotal:31.27 },
+  { nc:20, left:[51.0,40.0,33.0,26.0,22.0,19.0,17.0,16.0],   dba:[24.8,23.9,24.4,22.8,22.0,20.2,18.0,17.1],   dbaTotal:31.43 },
+  { nc:21, left:[51.6,40.8,33.8,27.0,23.0,20.0,18.0,17.0],   dba:[25.4,24.7,25.2,23.8,23.0,21.2,19.0,18.1],   dbaTotal:32.27 },
+  { nc:22, left:[52.56,42.08,35.08,28.6,24.6,21.6,19.6,18.6],dba:[26.36,25.98,26.48,25.4,24.6,22.8,20.6,19.7], dbaTotal:33.63 },
+  { nc:23, left:[53.42,43.23,36.23,30.04,26.04,23.04,21.04,20.04],dba:[27.22,27.13,27.63,26.84,26.04,24.24,22.04,21.14],dbaTotal:34.86 },
+  { nc:24, left:[53.88,43.85,36.85,30.81,26.81,23.81,21.81,20.81],dba:[27.68,27.75,28.25,27.61,26.81,25.01,22.81,21.91],dbaTotal:35.53 },
+  { nc:25, left:[54.0,44.0,37.0,31.0,27.0,24.0,22.0,21.0],   dba:[27.8,27.9,28.4,27.8,27.0,25.2,23.0,22.1],   dbaTotal:35.69 },
+  { nc:26, left:[54.6,44.8,37.8,31.8,27.8,25.0,23.2,22.2],   dba:[28.4,28.7,29.2,28.6,27.8,26.2,24.2,23.3],   dbaTotal:36.52 },
+  { nc:27, left:[55.56,46.08,39.08,33.08,29.08,26.6,25.12,24.12],dba:[29.36,29.98,30.48,29.88,29.08,27.8,26.12,25.22],dbaTotal:37.85 },
+  { nc:28, left:[56.42,47.23,40.23,34.23,30.23,28.04,26.85,25.85],dba:[30.22,31.13,31.63,31.03,30.23,29.24,27.85,26.95],dbaTotal:39.07 },
+  { nc:29, left:[56.88,47.85,40.85,34.85,30.85,28.81,27.77,26.77],dba:[30.68,31.75,32.25,31.65,30.85,30.01,28.77,27.87],dbaTotal:39.73 },
+  { nc:30, left:[57.0,48.0,41.0,35.0,31.0,29.0,28.0,27.0],   dba:[30.8,31.9,32.4,31.8,31.0,30.2,29.0,28.1],   dbaTotal:39.89 },
+  { nc:31, left:[57.6,48.8,41.8,36.0,32.0,30.0,29.0,28.0],   dba:[31.4,32.7,33.2,32.8,32.0,31.2,30.0,29.1],   dbaTotal:40.77 },
+  { nc:32, left:[58.56,50.08,43.08,37.6,33.6,31.6,30.6,29.6],dba:[32.36,33.98,34.48,34.4,33.6,32.8,31.6,30.7], dbaTotal:42.20 },
+  { nc:33, left:[59.42,51.23,44.23,39.04,35.04,33.04,32.04,31.04],dba:[33.22,35.13,35.63,35.84,35.04,34.24,33.04,32.14],dbaTotal:43.49 },
+  { nc:34, left:[59.88,51.85,44.85,39.81,35.81,33.81,32.81,31.81],dba:[33.68,35.75,36.25,36.61,35.81,35.01,33.81,32.91],dbaTotal:44.19 },
+  { nc:35, left:[60.0,52.0,45.0,40.0,36.0,34.0,33.0,32.0],   dba:[33.8,35.9,36.4,36.8,36.0,35.2,34.0,33.1],   dbaTotal:44.36 },
+  { nc:36, left:[60.8,52.8,46.0,41.0,37.0,35.0,34.0,33.0],   dba:[34.6,36.7,37.4,37.8,37.0,36.2,35.0,34.1],   dbaTotal:45.31 },
+  { nc:37, left:[62.08,54.08,47.6,42.6,38.6,36.6,35.6,34.6], dba:[35.88,37.98,39.0,39.4,38.6,37.8,36.6,35.7],  dbaTotal:46.85 },
+  { nc:38, left:[63.23,55.23,49.04,44.04,40.04,38.04,37.04,36.04],dba:[37.03,39.13,40.44,40.84,40.04,39.24,38.04,37.14],dbaTotal:48.23 },
+  { nc:39, left:[63.85,55.85,49.81,44.81,40.81,38.81,37.81,36.81],dba:[37.65,39.75,41.21,41.61,40.81,40.01,38.81,37.91],dbaTotal:48.96 },
+  { nc:40, left:[64.0,56.0,50.0,45.0,41.0,39.0,38.0,37.0],   dba:[37.8,39.9,41.4,41.8,41.0,40.2,39.0,38.1],   dbaTotal:49.15 },
+  { nc:41, left:[64.6,56.8,50.8,45.8,42.0,40.0,39.0,38.0],   dba:[38.4,40.7,42.2,42.6,42.0,41.2,40.0,39.1],   dbaTotal:50.03 },
+  { nc:42, left:[65.56,58.08,52.08,47.08,43.6,41.6,40.6,39.6],dba:[39.36,41.98,43.48,43.88,43.6,42.8,41.6,40.7],dbaTotal:51.44 },
+  { nc:43, left:[66.42,59.23,53.23,48.23,45.04,43.04,42.04,41.04],dba:[40.22,43.13,44.63,45.03,45.04,44.24,43.04,42.14],dbaTotal:52.72 },
+  { nc:44, left:[66.88,59.85,53.85,48.85,45.81,43.81,42.81,41.81],dba:[40.68,43.75,45.25,45.65,45.81,45.01,43.81,42.91],dbaTotal:53.40 },
+  { nc:45, left:[67.0,60.0,54.0,49.0,46.0,44.0,43.0,42.0],   dba:[40.8,43.9,45.4,45.8,46.0,45.2,44.0,43.1],   dbaTotal:53.57 },
+  { nc:46, left:[67.8,60.8,54.8,50.0,47.0,45.0,44.0,43.0],   dba:[41.6,44.7,46.2,46.8,47.0,46.2,45.0,44.1],   dbaTotal:54.51 },
+  { nc:47, left:[69.08,62.08,56.08,51.6,48.6,46.6,45.6,44.6],dba:[42.88,45.98,47.48,48.4,48.6,47.8,46.6,45.7], dbaTotal:56.02 },
+  { nc:48, left:[70.23,63.23,57.23,53.04,50.04,48.04,47.04,46.04],dba:[44.03,47.13,48.63,49.84,50.04,49.24,48.04,47.14],dbaTotal:57.38 },
+  { nc:49, left:[70.85,63.85,57.85,53.81,50.81,48.81,47.81,46.81],dba:[44.65,47.75,49.25,50.61,50.81,50.01,48.81,47.91],dbaTotal:58.10 },
+  { nc:50, left:[71.0,64.0,58.0,54.0,51.0,49.0,48.0,47.0],   dba:[44.8,47.9,49.4,50.8,51.0,50.2,49.0,48.1],   dbaTotal:58.29 },
+  { nc:51, left:[71.6,64.6,58.8,54.8,52.0,50.0,49.0,48.0],   dba:[45.4,48.5,50.2,51.6,52.0,51.2,50.0,49.1],   dbaTotal:59.17 },
+  { nc:52, left:[72.56,65.56,60.08,56.08,53.6,51.6,50.6,49.6],dba:[46.36,49.46,51.48,52.88,53.6,52.8,51.6,50.7],dbaTotal:60.60 },
+  { nc:53, left:[73.42,66.42,61.23,57.23,55.04,53.04,52.04,51.04],dba:[47.22,50.32,52.63,54.03,55.04,54.24,53.04,52.14],dbaTotal:61.89 },
+  { nc:54, left:[73.88,66.88,61.85,57.85,55.81,53.81,52.81,51.81],dba:[47.68,50.78,53.25,54.65,55.81,55.01,53.81,52.91],dbaTotal:62.59 },
+  { nc:55, left:[74.0,67.0,62.0,58.0,56.0,54.0,53.0,52.0],   dba:[47.8,50.9,53.4,54.8,56.0,55.2,54.0,53.1],   dbaTotal:62.76 },
+  { nc:56, left:[74.6,67.8,63.0,59.0,57.0,55.0,54.0,53.0],   dba:[48.4,51.7,54.4,55.8,57.0,56.2,55.0,54.1],   dbaTotal:63.74 },
+  { nc:57, left:[75.56,69.08,64.6,60.6,58.6,56.6,55.6,54.6], dba:[49.36,52.98,56.0,57.4,58.6,57.8,56.6,55.7],  dbaTotal:65.30 },
+  { nc:58, left:[76.42,70.23,66.04,62.04,60.04,58.04,57.04,56.04],dba:[50.22,54.13,57.44,58.84,60.04,59.24,58.04,57.14],dbaTotal:66.71 },
+  { nc:59, left:[76.88,70.85,66.81,62.81,60.81,58.81,57.81,56.81],dba:[50.68,54.75,58.21,59.61,60.81,60.01,58.81,57.91],dbaTotal:67.46 },
+  { nc:60, left:[77.0,71.0,67.0,63.0,61.0,59.0,58.0,57.0],   dba:[50.8,54.9,58.4,59.8,61.0,60.2,59.0,58.1],   dbaTotal:67.65 },
+  { nc:61, left:[77.6,71.8,67.8,64.0,62.0,60.0,59.0,58.0],   dba:[51.4,55.7,59.2,60.8,62.0,61.2,60.0,59.1],   dbaTotal:68.61 },
+  { nc:62, left:[78.56,73.08,69.08,65.6,63.6,61.6,60.6,59.6],dba:[52.36,56.98,60.48,62.4,63.6,62.8,61.6,60.7], dbaTotal:70.15 },
+  { nc:63, left:[79.42,74.23,70.23,67.04,65.04,63.04,62.04,61.04],dba:[53.22,58.13,61.63,63.84,65.04,64.24,63.04,62.14],dbaTotal:71.53 },
+  { nc:64, left:[79.88,74.85,70.85,67.81,65.81,63.81,62.81,61.81],dba:[53.68,58.75,62.25,64.61,65.81,65.01,63.81,62.91],dbaTotal:72.27 },
+  { nc:65, left:[80.0,75.0,71.0,68.0,66.0,64.0,63.0,62.0],   dba:[53.8,58.9,62.4,64.8,66.0,65.2,64.0,63.1],   dbaTotal:72.46 },
+  { nc:66, left:[81.0,76.0,72.0,69.0,67.0,65.0,64.0,63.0],   dba:[54.8,59.9,63.4,65.8,67.0,66.2,65.0,64.1],   dbaTotal:73.46 },
+  { nc:67, left:[81.0,77.0,73.0,70.0,68.0,66.0,65.0,64.0],   dba:[54.8,60.9,64.4,66.8,68.0,67.2,66.0,65.1],   dbaTotal:74.45 },
+  { nc:68, left:[82.0,77.0,73.0,71.0,69.0,67.0,66.0,65.0],   dba:[55.8,60.9,64.4,67.8,69.0,68.2,67.0,66.1],   dbaTotal:75.32 },
+  { nc:69, left:[82.0,78.0,74.0,72.0,70.0,68.0,67.0,66.0],   dba:[55.8,61.9,65.4,68.8,70.0,69.2,68.0,67.1],   dbaTotal:76.31 },
+  { nc:70, left:[83.0,79.0,75.0,73.0,71.0,69.0,68.0,67.0],   dba:[56.8,62.9,66.4,69.8,71.0,70.2,69.0,68.1],   dbaTotal:77.31 },
+  { nc:71, left:[84.0,80.0,76.0,74.0,72.0,70.0,69.0,68.0],   dba:[57.8,63.9,67.4,70.8,72.0,71.2,70.0,69.1],   dbaTotal:78.31 },
+  { nc:72, left:[84.0,81.0,77.0,75.0,73.0,71.0,70.0,69.0],   dba:[57.8,64.9,68.4,71.8,73.0,72.2,71.0,70.1],   dbaTotal:79.30 },
+  { nc:73, left:[85.0,81.0,77.0,76.0,74.0,72.0,71.0,70.0],   dba:[58.8,64.9,68.4,72.8,74.0,73.2,72.0,71.1],   dbaTotal:80.19 },
+  { nc:74, left:[85.0,82.0,78.0,77.0,75.0,73.0,72.0,71.0],   dba:[58.8,65.9,69.4,73.8,75.0,74.2,73.0,72.1],   dbaTotal:81.19 },
+  { nc:75, left:[86.0,83.0,79.0,78.0,76.0,74.0,73.0,72.0],   dba:[59.8,66.9,70.4,74.8,76.0,75.2,74.0,73.1],   dbaTotal:82.19 },
+  { nc:76, left:[87.0,84.0,80.0,79.0,77.0,75.0,74.0,73.0],   dba:[60.8,67.9,71.4,75.8,77.0,76.2,75.0,74.1],   dbaTotal:83.19 },
+  { nc:77, left:[87.0,85.0,81.0,80.0,78.0,76.0,75.0,74.0],   dba:[60.8,68.9,72.4,76.8,78.0,77.2,76.0,75.1],   dbaTotal:84.18 },
+  { nc:78, left:[88.0,85.0,81.0,81.0,79.0,77.0,76.0,75.0],   dba:[61.8,68.9,72.4,77.8,79.0,78.2,77.0,76.1],   dbaTotal:85.10 },
+  { nc:79, left:[88.0,86.0,82.0,82.0,80.0,78.0,77.0,76.0],   dba:[61.8,69.9,73.4,78.8,80.0,79.2,78.0,77.1],   dbaTotal:86.09 },
+  { nc:80, left:[89.0,87.0,83.0,83.0,81.0,79.0,78.0,77.0],   dba:[62.8,70.9,74.4,79.8,81.0,80.2,79.0,78.1],   dbaTotal:87.09 },
 ];
-function findRowByDbaTotal(stcVal){
-  const v=Number(stcVal);
-  return [...STC_ROWS].sort((a,b)=>Math.abs(a.nc-v)-Math.abs(b.nc-v))[0];
+function findRowByDbaTotal(stcInput){
+  const v=Math.round(Number(stcInput)||0);
+  return NC_ROWS.reduce((best,row)=>{
+    const bDiff=Math.abs(Math.floor(best.dbaTotal)-v);
+    const rDiff=Math.abs(Math.floor(row.dbaTotal)-v);
+    return rDiff<bDiff?row:best;
+  });
 }
 function getNCCriteria(ncLevel){
   const row=NC_TABLE.find(r=>r.nc===ncLevel)||[...NC_TABLE].sort((a,b)=>Math.abs(a.nc-ncLevel)-Math.abs(b.nc-ncLevel))[0];
@@ -366,51 +508,6 @@ function totalDBA(arr){
   return s>0?10*Math.log10(s):0;
 }
 
-/* mirror of main form calculation — no equation change */
-function calcLiveReceiverLp(form){
-  if(!form) return Object.fromEntries(BAND_KEYS.map(k=>[k,0]));
-  const g=form.generator||{};
-  const path=form.noisePath||"exhaust";
-  const isDuctPath=DUCT_PATHS.includes(path);
-  const isThroughPath=["through_wall","through_door","through_ceiling_above","through_ceiling_below"].includes(path);
-  const useRoom=form.roomOrDistance==="spaceRoom";
-  let lp=BAND_KEYS.map(k=>Number(g.swl?.[k])||0);
-  if(isDuctPath){
-    lp=lp.map(v=>v-5);
-    const erl=form.erl||{};
-    const erlArr=calcERL(Number(erl.width_mm)||0,Number(erl.height_mm)||0);
-    if(erlArr) lp=lp.map((v,i)=>v+(erlArr[i]||0));
-    (Array.isArray(form.ducts)?form.ducts:[]).forEach((d,di,arrD)=>{
-      const lined=d.lining==="lined";
-      if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,arrD[di-1].width_mm,arrD[di-1].height_mm); lp=lp.map(v=>v+bdb); }
-      const sIL=lined?calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA):calcUnlinedIL(d.width_mm,d.height_mm,d.length_m);
-      const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
-      if(sIL) lp=lp.map((v,i)=>v-(sIL[i]||0));
-      if(eIL) lp=lp.map((v,i)=>v-(eIL[i]||0));
-    });
-  } else {
-    const de=form.distanceEffect||{};
-    const rm=form.room||{};
-    if(useRoom){
-      const S=liveSchultzOffsets(Number(rm.length_m)||1,Number(rm.width_m)||1,Number(rm.height_m)||1,Number(rm.distance_m)||1);
-      if(S) lp=lp.map((v,i)=>v+S[i]);
-    } else {
-      const deObj=calcDistanceEffect(Number(de.distance_m)||1,Number(de.directivity)||2);
-      if(deObj) lp=lp.map((v,i)=>v+Number(deObj[BAND_KEYS[i]]||0));
-    }
-    if(isThroughPath){
-      const tp=form.throughPath||{};
-      if(path==="through_wall"&&tp.wall_stc){ const r=findRowByDbaTotal(Number(tp.wall_stc)); if(r) lp=lp.map((v,i)=>v+r.dba[i]); }
-      else if(path==="through_door"&&tp.door_stc){ const r=findRowByDbaTotal(Number(tp.door_stc)); if(r) lp=lp.map((v,i)=>v+r.dba[i]); }
-      else if(["through_ceiling_above","through_ceiling_below"].includes(path)){ const cb=(form.throughPath||{}).ceiling_bands||{}; lp=lp.map((v,i)=>v-(Number(cb[BAND_KEYS[i]])||0)); }
-    }
-  }
-  const att=form.attenuator||{};
-  const attIL=BAND_KEYS.map(k=>Number(att.il?.[k])||0);
-  if(attIL.some(v=>v>0)) lp=lp.map((v,i)=>v-attIL[i]);
-  return Object.fromEntries(BAND_KEYS.map((k,i)=>[k,r1(lp[i])]));
-}
-
 /* ═══════════════════════════════════════════════════════
    SVG CHART GENERATORS  (new — no calc changes)
 ═══════════════════════════════════════════════════════ */
@@ -504,11 +601,12 @@ function buildSWLBarChart(swlArr, lpArr, pathLabel){
 function buildPumpGeometricDiagram(form, path, pathLabel, diagramId){
   const rm   = form.room           || {};
   const de   = form.distanceEffect || {};
-  const L   = Number(rm.length_m)  || 6;
-  const W   = Number(rm.width_m)   || 4;
-  const Ht  = Number(rm.height_m)  || 3;
-  const dist = Number(rm.distance_m) || Number(de.distance_m) || 1;
-  const slabMm = Number(rm.slab_mm) || 300;
+  const _useRoom = form.roomOrDistance === "spaceRoom";
+  const L   = Number(rm.length_m)  || "–";
+  const W   = Number(rm.width_m)   || "–";
+  const Ht  = Number(rm.height_m)  || "–";
+  const dist = (_useRoom ? Number(rm.distance_m) : Number(de.distance_m)) || "–";
+  const slabMm = Number(rm.slab_mm) || "–";
   const uid = diagramId||"p0";
   function f(n){ return (+n).toFixed(1); }
 
@@ -729,16 +827,16 @@ function buildPumpGeometricDiagram(form, path, pathLabel, diagramId){
   }
 
   /* Receiver */
-  function receiver(cx,cy){
+  function receiver(cx,cy,sideLabel){
     const RC = PC;
     return `
       <circle cx="${f(cx)}" cy="${f(cy)}" r="22" fill="${RC}" opacity="0.15" stroke="${RC}" stroke-width="2"/>
       <circle cx="${f(cx)}" cy="${f(cy)}" r="16" fill="white" stroke="${RC}" stroke-width="2.5"/>
       <text x="${f(cx)}" y="${f(cy+4)}" text-anchor="middle" font-size="8" font-weight="bold"
         fill="${RC}" font-family="Arial">R</text>
-      <text x="${f(cx)}" y="${f(cy+34)}" text-anchor="middle" font-size="9" font-weight="bold"
+      <text x="${f(sideLabel?cx+28:cx)}" y="${f(sideLabel?cy-2:cy+34)}" text-anchor="${sideLabel?"start":"middle"}" font-size="9" font-weight="bold"
         fill="${RC}" font-family="Arial">Receiver</text>
-      <text x="${f(cx)}" y="${f(cy+46)}" text-anchor="middle" font-size="9"
+      <text x="${f(sideLabel?cx+28:cx)}" y="${f(sideLabel?cy+11:cy+46)}" text-anchor="${sideLabel?"start":"middle"}" font-size="9"
         fill="${RC}" font-family="Arial">${dist} m</text>`;
   }
 
@@ -849,8 +947,8 @@ function buildPumpGeometricDiagram(form, path, pathLabel, diagramId){
   } else if(path === "through_ceiling_above"){
     arrowsSvg += arrowR(srcCX, srcTY, srcCX, TSY, false);
     arrowsSvg += `<rect x="${f(srcCX-24)}" y="${f(TSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
-    badgesSvg += badge(srcCX + 68, TSY - 62, "THROUGH CEILING ABOVE");
-    badgesSvg += receiver(srcCX + 68, TSY - 22);
+    badgesSvg += badge(srcCX + 68, TSY - 100, "THROUGH CEILING ABOVE");
+    badgesSvg += receiver(srcCX + 68, TSY - 52, true);
 
   } else if(path === "through_ceiling_below"){
     arrowsSvg += arrowR(srcCX, srcBY2, srcCX, BSY + STHK, false);
@@ -912,11 +1010,12 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
   const rm   = form.room           || {};
   const de   = form.distanceEffect || {};
   const isDuct = DUCT_PATHS.includes(path);
-  const L   = Number(rm.length_m)  || 6;
-  const W   = Number(rm.width_m)   || 4;
-  const Ht  = Number(rm.height_m)  || 3;
-  const dist = Number(rm.distance_m) || Number(de.distance_m) || 1;
-  const slabMm = Number(rm.slab_mm) || 460;
+  const _useRoom = form.roomOrDistance === "spaceRoom";
+  const L   = Number(rm.length_m)  || "–";
+  const W   = Number(rm.width_m)   || "–";
+  const Ht  = Number(rm.height_m)  || "–";
+  const dist = (_useRoom ? Number(rm.distance_m) : Number(de.distance_m)) || "–";
+  const slabMm = Number(rm.slab_mm) || "–";
   const uid = diagramId||"g0";
   function f(n){ return (+n).toFixed(1); }
 
@@ -1176,16 +1275,16 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
         fill="white" font-family="Arial" letter-spacing="0.5">${txt}</text>`;
   }
 
-  function receiver(cx,cy){
+  function receiver(cx,cy,sideLabel){
     const RC = PC;
     return `
       <circle cx="${f(cx)}" cy="${f(cy)}" r="22" fill="${RC}" opacity="0.15" stroke="${RC}" stroke-width="2"/>
       <circle cx="${f(cx)}" cy="${f(cy)}" r="16" fill="white" stroke="${RC}" stroke-width="2.5"/>
       <text x="${f(cx)}" y="${f(cy+4)}" text-anchor="middle" font-size="8" font-weight="bold"
         fill="${RC}" font-family="Arial">R</text>
-      <text x="${f(cx)}" y="${f(cy+34)}" text-anchor="middle" font-size="9" font-weight="bold"
+      <text x="${f(sideLabel?cx+28:cx)}" y="${f(sideLabel?cy-2:cy+34)}" text-anchor="${sideLabel?"start":"middle"}" font-size="9" font-weight="bold"
         fill="${RC}" font-family="Arial">Receiver</text>
-      <text x="${f(cx)}" y="${f(cy+46)}" text-anchor="middle" font-size="9"
+      <text x="${f(sideLabel?cx+28:cx)}" y="${f(sideLabel?cy+11:cy+46)}" text-anchor="${sideLabel?"start":"middle"}" font-size="9"
         fill="${RC}" font-family="Arial">${dist} m</text>`;
   }
 
@@ -1317,8 +1416,8 @@ function buildGeometricDiagram(form, path, pathLabel, diagramId){
     const srcTY = PB - 80;
     arrowsSvg += arrowR(srcCX, srcTY, srcCX, TSY, false);
     arrowsSvg += `<rect x="${f(srcCX-24)}" y="${f(TSY)}" width="48" height="${f(STHK)}" fill="${PC}" opacity="0.2" rx="3"/>`;
-    badgesSvg += badge(srcCX + 68, TSY - 62, "THROUGH CEILING ABOVE");
-    badgesSvg += receiver(srcCX + 68, TSY - 22);
+    badgesSvg += badge(srcCX + 68, TSY - 100, "THROUGH CEILING ABOVE");
+    badgesSvg += receiver(srcCX + 68, TSY - 52, true);
 
   } else if(path === "through_ceiling_below"){
     const srcCX = IL + (IW - 100) / 2 + 50;
@@ -1766,29 +1865,29 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
       const lined=d.lining==="lined";
       const lbl=d.label||`Duct ${di+1}`;
       const type=lined?"Lined":"Unlined";
-      // Values below are exactly what the form calculation applies (calcLiveReceiverLp):
-      // only a LINED duct contributes straight-duct IL; elbow IL is added as-is.
-      const sIL=lined
-        ?(calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA)||Z8)
-        :Z8;
+      // Values below are exactly what the sheet applies (calcLiveReceiverLp in AcousticInputForm)
+      // the sheet applies straight-duct IL for LINED ducts only (unlined = 0)
+      const sIL=(lined?calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA):null)||Z8;
       const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
       ductRows.push({label:`${lbl} — ${type} Duct IL${lined?"":" (no IL applied)"}`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
-      if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:false});
-      if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,ducts[di-1].width_mm,ducts[di-1].height_mm); if(bdb!==0) ductRows.push({label:`${lbl} — Branch Power Division IL`,w:d.width_mm||"",h:d.height_mm||"",l:"",vals:Z8.map(()=>bdb),neg:false}); }
+      if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:true});
+      if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,ducts[di-1].width_mm,ducts[di-1].height_mm); if(bdb!==0) ductRows.push({label:`${lbl} — Branch Power Division IL`,w:d.width_mm||"",h:d.height_mm||"",l:"",vals:Z8.map(()=>bdb),neg:true}); }
     });
   }
 
   let tlArr=Z8, tlLabel="", stcVal="";
-  if(path==="through_wall"&&tp.wall_stc){
-    const r=findRowByDbaTotal(Number(tp.wall_stc));
-    tlArr=r?r.dba:[...Z8];
+  if(path==="through_wall"){
+    const stc=Number(tp.wall_stc)||45;   // same fallback as the sheet
+    const r=findRowByDbaTotal(stc);
+    tlArr=r?r.dba.map(v=>-v):[...Z8];
     tlLabel=tp.wall_label?`${tp.wall_label} — Transmission Loss`:"Wall — Transmission Loss";
-    stcVal=`STC ${tp.wall_stc}`;
-  } else if(path==="through_door"&&tp.door_stc){
-    const r=findRowByDbaTotal(Number(tp.door_stc));
-    tlArr=r?r.dba:[...Z8];
+    stcVal=`STC ${stc}`;
+  } else if(path==="through_door"){
+    const stc=Number(tp.door_stc)||35;   // same fallback as the sheet
+    const r=findRowByDbaTotal(stc);
+    tlArr=r?r.dba.map(v=>-v):[...Z8];
     tlLabel=tp.door_label?`${tp.door_label} — Transmission Loss`:"Door — Transmission Loss";
-    stcVal=`STC ${tp.door_stc}`;
+    stcVal=`STC ${stc}`;
   } else if(["through_ceiling_above","through_ceiling_below"].includes(path)&&tp.ceiling_bands){
     tlArr=BAND_KEYS.map(k=>-(Number(tp.ceiling_bands[k])||0));
     tlLabel=tp.ceiling_label?`${tp.ceiling_label} — Ceiling IL`:"Ceiling — Insertion Loss";
@@ -1832,7 +1931,7 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   function dataRow(label, wv, hv, lv, stc, arr, cls="", neg=false, bold=false){
     const bCells=arr.map(v=>{
       const n=Number(v);
-      const txt=isNaN(n)||n===undefined?"—":neg?`(${Math.abs(n).toFixed(1)})`:n.toFixed(1);
+      const txt=isNaN(n)||n===undefined?"—":neg&&n<0?`(${Math.abs(n).toFixed(1)})`:n.toFixed(1);
       return c(bold?`<b>${txt}</b>`:txt, cls);
     }).join("");
     const lbl=cl(bold?`<b>${label}</b>`:label,cls,showDims?1:4);
@@ -1852,8 +1951,8 @@ function buildSinglePathHTML(form, liveLp, project, pathNum){
   const recLocNote = isDuct
     ? `Receiver Location for this calculation is considered <b>1 m from ${path==="exhaust"?"Exhaust":"Intake"} air louvre</b> (Acoustic Louvre). This is the acoustically critical receiver location.`
     : isThrough
-    ? `Receiver Location for this calculation is considered <b>${de.distance_m||rm.distance_m||"–"} m from ${roomOrDistLabel}</b>. This is the acoustically critical receiver location.`
-    : `Receiver Location: <b>${rec.description||"—"}</b> at ${de.distance_m||rm.distance_m||"–"} m`;
+    ? `Receiver Location for this calculation is considered <b>${(useRoom?rm.distance_m:de.distance_m)||"–"} m from ${roomOrDistLabel}</b>. This is the acoustically critical receiver location.`
+    : `Receiver Location: <b>${rec.description||"—"}</b> at ${(useRoom?rm.distance_m:de.distance_m)||"–"} m`;
 
   const pg   = pathNum>1 ? `<div class="pg"></div>` : "";
   const date = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
@@ -2303,7 +2402,7 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
       mkCell(String(stc??""),{shade:shade2||WHT,size:14,bold:!!stc}),
       ...arr.map(v=>{
         const n=Number(v);
-        const txt=isNaN(n)||n===undefined?"—":neg?`(${Math.abs(n).toFixed(1)})`:n.toFixed(1);
+        const txt=isNaN(n)||n===undefined?"—":neg&&n<0?`(${Math.abs(n).toFixed(1)})`:n.toFixed(1);
         return mkCell(txt,{shade:shade2||WHT,bold,size:14});
       }),
     ]);
@@ -2366,17 +2465,17 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
         const lined=d.lining==="lined";
         const lbl=d.label||`Duct ${di+1}`;
         const type=lined?"Lined":"Unlined";
-        const sIL=lined?(calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA)||Z8):Z8;
+        const sIL=(lined?calcLinedIL(d.width_mm,d.height_mm,d.length_m,d.liningThickness_in,d.coeffA):null)||Z8;
         const eIL=calcElbowIL(d.width_mm,d.elbows,lined);
         ductRows.push({label:`${lbl} — ${type} Duct IL${lined?"":" (no IL applied)"}`,w:d.width_mm||"",h:d.height_mm||"",l:d.length_m||"",vals:sIL,neg:true});
-        if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:false});
-        if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,ducts[di-1].width_mm,ducts[di-1].height_mm); if(bdb!==0) ductRows.push({label:`${lbl} — Branch Power Division IL`,w:d.width_mm||"",h:d.height_mm||"",l:"",vals:Z8.map(()=>bdb),neg:false}); }
+        if(eIL&&eIL.some(v=>v!==0)) ductRows.push({label:`${lbl} — Elbow IL (${d.elbows||0} nos)`,w:d.width_mm||"",h:"",l:d.elbows||"",vals:eIL,neg:true});
+        if(di>0&&d.branchIncluded){ const bdb=calcBranchIL(d.width_mm,d.height_mm,ducts[di-1].width_mm,ducts[di-1].height_mm); if(bdb!==0) ductRows.push({label:`${lbl} — Branch Power Division IL`,w:d.width_mm||"",h:d.height_mm||"",l:"",vals:Z8.map(()=>bdb),neg:true}); }
       });
     }
 
     let tlArr=Z8,tlLabel="",stcVal="";
-    if(path==="through_wall"&&tp.wall_stc){ const r=findRowByDbaTotal(Number(tp.wall_stc)); tlArr=r?r.dba:[...Z8]; tlLabel=tp.wall_label?`${tp.wall_label} — Transmission Loss`:"Wall — Transmission Loss"; stcVal=`STC ${tp.wall_stc}`; }
-    else if(path==="through_door"&&tp.door_stc){ const r=findRowByDbaTotal(Number(tp.door_stc)); tlArr=r?r.dba:[...Z8]; tlLabel=tp.door_label?`${tp.door_label} — Transmission Loss`:"Door — Transmission Loss"; stcVal=`STC ${tp.door_stc}`; }
+    if(path==="through_wall"){ const stc=Number(tp.wall_stc)||45; const r=findRowByDbaTotal(stc); tlArr=r?r.dba.map(v=>-v):[...Z8]; tlLabel=tp.wall_label?`${tp.wall_label} — Transmission Loss`:"Wall — Transmission Loss"; stcVal=`STC ${stc}`; }
+    else if(path==="through_door"){ const stc=Number(tp.door_stc)||35; const r=findRowByDbaTotal(stc); tlArr=r?r.dba.map(v=>-v):[...Z8]; tlLabel=tp.door_label?`${tp.door_label} — Transmission Loss`:"Door — Transmission Loss"; stcVal=`STC ${stc}`; }
     else if(["through_ceiling_above","through_ceiling_below"].includes(path)&&tp.ceiling_bands){ tlArr=BAND_KEYS.map(k=>-(Number(tp.ceiling_bands[k])||0)); tlLabel=tp.ceiling_label?`${tp.ceiling_label} — Ceiling IL`:"Ceiling — Insertion Loss"; stcVal=""; }
     const hasTL=tlArr.some(v=>v!==0);
 
@@ -2412,8 +2511,8 @@ export async function downloadCombinedWord(allForms, allLiveLp, project, equipme
     const recLocNoteW = isDuct
       ? `Receiver Location: 1 m from ${path==="exhaust"?"Exhaust":"Intake"} air louvre (Acoustic Louvre) — acoustically critical receiver location`
       : isThrough
-      ? `Receiver Location: ${de.distance_m||rm.distance_m||"–"} m from ${roomOrDistLabel} — acoustically critical receiver location`
-      : `Receiver Location: ${rec.description||"—"} at ${de.distance_m||rm.distance_m||"–"} m`;
+      ? `Receiver Location: ${(useRoom?rm.distance_m:de.distance_m)||"–"} m from ${roomOrDistLabel} — acoustically critical receiver location`
+      : `Receiver Location: ${rec.description||"—"} at ${(useRoom?rm.distance_m:de.distance_m)||"–"} m`;
 
     if(pi>0) allChildren.push(new Paragraph({children:[new PageBreak()]}));
 

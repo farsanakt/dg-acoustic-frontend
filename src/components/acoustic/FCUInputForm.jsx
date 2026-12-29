@@ -725,8 +725,9 @@ function calcDuctChain(ducts){
   });
 }
 
-export default function FCUInputForm({project}){
-  const [form,setForm]=useState(defaultForm);
+export default function FCUInputForm({project,savedState,onStateChange}){
+  const [form,setForm]=useState(()=>savedState?{...defaultForm(),...savedState}:defaultForm());
+  useEffect(()=>{ if(onStateChange) onStateChange(form); },[form]); // persist hook (equipment manager)
   const [tab,setTab]=useState("input");
   const set=useCallback((k,v)=>setForm(f=>({...f,[k]:v})),[]);
 

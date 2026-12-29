@@ -694,8 +694,10 @@ function SheetResults({sheet,calc,sheetType,color,requiredNC}){
 }
 
 // ─── MAIN COMPONENT ───────────────────────────────────────────────────────────
-export default function FanInputForm({project}){
-  const [form,setForm]=useState(defaultForm);
+export default function FanInputForm({project,savedState,onStateChange}){
+  const [form,setForm]=useState(()=>savedState?{...defaultForm(),...savedState}:defaultForm());
+  // persist hook — lets the Equipment manager save / reload this sheet
+  useEffect(()=>{ if(onStateChange) onStateChange(form); },[form]); // eslint-disable-line
   const [tab,setTab]=useState("input"); // "input" | "results"
 
   const setSheet=(key,val)=>setForm(f=>({...f,[key]:val}));

@@ -725,12 +725,14 @@ function defaultAllForms(){
 /* ══════════════════════════════════════════════════════════════
    MAIN COMPONENT
    ══════════════════════════════════════════════════════════════ */
-export default function AHUInputForm({project}){
-  const[forms,setForms]=useState(()=>defaultAllForms());
-  const[ahuType,setAhuType]=useState("ahu");
-  const[activeKey,setActiveKey]=useState("supply");
+export default function AHUInputForm({project,savedState,onStateChange}){
+  const[forms,setForms]=useState(()=>{const d=defaultAllForms();if(savedState&&savedState.forms){Object.keys(d).forEach(k=>{if(savedState.forms[k])d[k]={...d[k],...savedState.forms[k]};});}return d;});
+  const[ahuType,setAhuType]=useState(()=>(savedState&&savedState.ahuType)||"ahu");
+  const[activeKey,setActiveKey]=useState(()=>(savedState&&savedState.activeKey)||"supply");
   const[tab,setTab]=useState("input"); // "input" | "results"
-  const[equip,setEquip]=useState({equipmentId:"",modelNumber:"",buildingRef:""});
+  const[equip,setEquip]=useState(()=>({equipmentId:"",modelNumber:"",buildingRef:"",...((savedState&&savedState.equip)||{})}));
+  // persist hook — lets the Equipment manager save / reload this sheet
+  useEffect(()=>{ if(onStateChange) onStateChange({forms,ahuType,activeKey,equip}); },[forms,ahuType,activeKey,equip]); // eslint-disable-line
 
   /* visible paths for the chosen AHU type */
   const typeDef=AHU_TYPES.find(t=>t.key===ahuType)||AHU_TYPES[0];
